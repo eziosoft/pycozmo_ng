@@ -38,6 +38,19 @@ class MsgRouter:
         "astar_toggle",
     )
 
+    # Every wire message type this router handles, in one place.
+    MESSAGE_TYPES: ClassVar[tuple[str, ...]] = (
+        "control",
+        "navigate_to",
+        "navigate_cancel",
+        "approach_cube",
+        "dock",
+        "camera_settings",
+        "say",
+        "test_mode",
+        "astar_toggle",
+    )
+
     def __init__(self, world_map=None):
         self._world_map = world_map
         self._actions: dict[str, Callable[..., None] | None] = {name: None for name in self.ACTIONS}

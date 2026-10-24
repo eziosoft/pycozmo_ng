@@ -3,7 +3,9 @@
 Tests message dispatch logic without any WebSocket or asyncio overhead.
 """
 
+import inspect
 import json
+import re
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -208,8 +210,27 @@ class TestSetActions:
 
     def test_every_action_is_read_by_a_handler(self):
         """A new ACTIONS member must be read somewhere (else it is dead wiring)."""
-        import inspect
 
         source = inspect.getsource(MsgRouter)
         for name in MsgRouter.ACTIONS:
             assert f'self._actions["{name}"]' in source, name
+
+
+class TestBrowserWireContract:
+    """The browser side (web/static/actions.js MESSAGE_TYPES) and the server
+    side (MsgRouter.MESSAGE_TYPES) must agree on the wire vocabulary."""
+
+    def test_message_types_cover_dispatch_table(self):
+
+        source = inspect.getsource(MsgRouter.route)
+        handled = set(re.findall(r'"([a-z_]+)":\s*self\._on_', source))
+        assert handled == set(MsgRouter.MESSAGE_TYPES)
+
+    def test_browser_js_declares_the_same_types(self):
+        import re
+        from pathlib import Path
+
+        js_path = Path(__file__).resolve().parents[1] / "web" / "static" / "actions.js"
+        js_source = js_path.read_text(encoding="utf-8")
+        declared = set(re.findall(r"'([a-z_]+)'", js_source.split("export const MESSAGE_TYPES")[1].split(");")[0]))
+        assert declared == set(MsgRouter.MESSAGE_TYPES)

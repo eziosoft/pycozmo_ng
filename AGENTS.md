@@ -109,10 +109,11 @@ pycozmo_ng/             # Main library (import name: pycozmo_ng)
 │   └── remote_control.py   # RemoteControl — browser keyboard driving
 ├── cubes/              # BLE: manager (mapping/connection + keepalive), indicator (LED state), carry_state, identity (ID↔index ±1)
 ├── web/                # WebViewerServer — WS + HTTP, MJPEG streams, MsgRouter, state_builder
-│   └── static/          # Three.js viewer: index.html (page + wiring JS),
-│                     # scene_entities.js (deep module: scene entities —
-│                     # cubes/faces/charger/ArUco presence, poses, labels,
-│                     # carried-cube pinning), style.css, models/
+│   └── static/          # Three.js viewer: index.html (page), actions.js
+│                     # (browser actions: socket + wire send), scene_entities.js
+│                     # (deep module: scene entities — cubes/faces/charger/ArUco
+│                     # presence, poses, labels, carried-cube pinning), style.css,
+│                     # models/
 ├── animation/          # AnimController + cozmo_anim.fbs schema
 ├── sound/              # audio.py (μ-law encoding), tts.py (offline TTS, WAV cache)
 ├── util/               # coords.py (frame transforms), util.py (Pose/Vector3/Angle), robot.py, filter.py, object.py

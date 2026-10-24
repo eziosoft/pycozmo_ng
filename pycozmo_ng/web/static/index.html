@@ -233,6 +233,7 @@
     import * as THREE from 'three';
     import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
     import { createSceneEntities } from './scene_entities.js';
+    import { createActions } from './actions.js';
 
     // -----------------------------------------------------------------------
     // MJPEG feed watchdog — reconnect feeds that aren't receiving frames
@@ -368,7 +369,7 @@
       // cube) — scene_entities.js resolves the hit to a cube id.
       const cubeId = entities.pickCubeId(raycaster);
       if (cubeId) {
-        sendApproachCube(cubeId);
+        actions.approachCube(cubeId);
         return;
       }
 
@@ -392,34 +393,7 @@
         navLine.computeLineDistances();
         navLine.visible = true;
 
-        sendNavigateTo(hit.x, hit.z);
-      }
-    }
-
-    function sendNavigateTo(sceneX, sceneZ) {
-      if (!ws || ws.readyState !== WebSocket.OPEN) return;
-      try {
-        ws.send(JSON.stringify({ type: 'navigate_to', x: sceneX, z: sceneZ }));
-      } catch (e) {
-        console.warn('navigate_to send failed', e);
-      }
-    }
-
-    function sendApproachCube(cubeId) {
-      if (!ws || ws.readyState !== WebSocket.OPEN) return;
-      try {
-        ws.send(JSON.stringify({ type: 'approach_cube', cube_id: cubeId }));
-      } catch (e) {
-        console.warn('approach_cube send failed', e);
-      }
-    }
-
-    function sendDock() {
-      if (!ws || ws.readyState !== WebSocket.OPEN) return;
-      try {
-        ws.send(JSON.stringify({ type: 'dock' }));
-      } catch (e) {
-        console.warn('dock send failed', e);
+        actions.navigateTo(hit.x, hit.z);
       }
     }
 
@@ -427,11 +401,9 @@
       navTarget = null;
       targetMarker.visible = false;
       navLine.visible = false;
-      if (!ws || ws.readyState !== WebSocket.OPEN) return;
-      try {
-        ws.send(JSON.stringify({ type: 'navigate_cancel' }));
-      } catch (e) { /* ignore */ }
+      actions.cancelNavigation();
     }
+
 
     viewerPanel.addEventListener('click', onViewerClick);
     viewerPanel.addEventListener('contextmenu', (e) => { e.preventDefault(); cancelNavigation(); });
@@ -770,11 +742,21 @@
     const camJpegQuality = document.getElementById('cam-jpeg-quality');
     const camJpegQualityVal = document.getElementById('cam-jpeg-quality-val');
 
+    // -----------------------------------------------------------------------
+    // Browser actions — one socket + one function per command; the wire
+    // schema and reconnect live in actions.js (contract-tested).
+    // -----------------------------------------------------------------------
+    const actions = createActions({
+      url: WS_URL,
+      onOpen: () => { setStatus('connected'); camSettingsInit = false; },
+      onClose: () => setStatus('disconnected'),
+      onMessage: applyState,
+    });
+
     let camSettingsApplyLock = false;  // prevent echo loops
     let camSettingsInit = false;       // only apply from first broadcast
 
     function sendCameraSettings() {
-      if (!ws || ws.readyState !== WebSocket.OPEN) return;
       const settings = {
         type: 'camera_settings',
         auto_exposure_enabled: camAutoExp.checked,
@@ -785,11 +767,7 @@
         jpeg_quality: parseInt(camJpegQuality.value, 10),
         head_light: camHeadLight.checked,
       };
-      try {
-        ws.send(JSON.stringify(settings));
-      } catch (e) {
-        console.warn('camera_settings send failed', e);
-      }
+      actions.setCameraSettings(settings);
     }
 
     function applyCameraSettings(s) {
@@ -848,30 +826,15 @@
     camJpegQuality.addEventListener('change', sendCameraSettings);
 
 function sendSay(text) {
-      if (!ws || ws.readyState !== WebSocket.OPEN) return;
-      try {
-        ws.send(JSON.stringify({ type: 'say', text: text }));
-      } catch (e) {
-        console.warn('say send failed', e);
-      }
+      actions.say(text);
     }
 
 function sendTestMode(enabled) {
-      if (!ws || ws.readyState !== WebSocket.OPEN) return;
-      try {
-        ws.send(JSON.stringify({ type: 'test_mode', enabled: enabled }));
-      } catch (e) {
-        console.warn('test_mode send failed', e);
-      }
+      actions.setTestMode(enabled);
     }
 
     function sendAstarToggle(enabled) {
-      if (!ws || ws.readyState !== WebSocket.OPEN) return;
-      try {
-        ws.send(JSON.stringify({ type: 'astar_toggle', enabled: enabled }));
-      } catch (e) {
-        console.warn('astar_toggle send failed', e);
-      }
+      actions.setAstar(enabled);
     }
 
     const testModeToggle = document.getElementById('test-mode-toggle');
@@ -901,30 +864,6 @@ function sendTestMode(enabled) {
     ttsText.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') { ttsSayBtn.click(); }
     });
-
-    // -----------------------------------------------------------------------
-    // WebSocket
-    // -----------------------------------------------------------------------
-    let ws;
-    let reconnectTimer;
-
-    function connectWS() {
-      ws = new WebSocket(WS_URL);
-      ws.onopen = () => { setStatus('connected'); camSettingsInit = false; };
-      ws.onclose = () => {
-        setStatus('disconnected');
-        reconnectTimer = setTimeout(connectWS, 2000);
-      };
-      ws.onerror = () => ws.close();
-      ws.onmessage = (evt) => {
-        try {
-          const state = JSON.parse(evt.data);
-          applyState(state);
-        } catch (e) {
-          console.warn('bad message', e);
-        }
-      };
-    }
 
     function applyState(state) {
       // Cubes and faces — presence, target poses, labels and the carried
@@ -1084,12 +1023,7 @@ function sendTestMode(enabled) {
     const controlKeyEls = document.querySelectorAll('.ctl-key');
 
     function sendControl() {
-      if (!ws || ws.readyState !== WebSocket.OPEN) return;
-      try {
-        ws.send(JSON.stringify({ type: 'control', keys: Array.from(heldKeys) }));
-      } catch (e) {
-        console.warn('control send failed', e);
-      }
+      actions.setControlKeys(heldKeys);
     }
 
     setInterval(sendControl, 50);
@@ -1136,7 +1070,7 @@ function sendTestMode(enabled) {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const norm = normalizeKey(e);
       if (e.repeat) return;
-      if (norm === 'z') { e.preventDefault(); sendDock(); return; }
+      if (norm === 'z') { e.preventDefault(); actions.dock(); return; }
       if (!(norm in CONTROL_KEYS)) return;
       e.preventDefault();
       heldKeys.add(norm);
