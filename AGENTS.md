@@ -37,7 +37,7 @@ mypy pycozmo_ng/                  # types
 pytest pycozmo_ng/tests/ -v       # tests — mocked, no robot needed
 ```
 
-There is no working CI: `.github/workflows/pythonpackage.yml` is a stale upstream leftover (dead branches, missing `requirements-dev.txt`), so these local gates are the only check. JS: no linter is configured — the viewer's JavaScript lives inline in `pycozmo_ng/web/static/index.html`.
+There is no working CI: `.github/workflows/pythonpackage.yml` is a stale upstream leftover (dead branches, missing `requirements-dev.txt`), so these local gates are the only check. JS: no linter is configured — the viewer page JS lives in `pycozmo_ng/web/static/index.html`, with scene-entity logic in `pycozmo_ng/web/static/scene_entities.js`.
 
 ## Read CONTEXT.md first
 
@@ -109,7 +109,10 @@ pycozmo_ng/             # Main library (import name: pycozmo_ng)
 │   └── remote_control.py   # RemoteControl — browser keyboard driving
 ├── cubes/              # BLE: manager (mapping/connection + keepalive), indicator (LED state), carry_state, identity (ID↔index ±1)
 ├── web/                # WebViewerServer — WS + HTTP, MJPEG streams, MsgRouter, state_builder
-│   └── static/          # Three.js viewer: index.html (JS is inline), style.css
+│   └── static/          # Three.js viewer: index.html (page + wiring JS),
+│                     # scene_entities.js (deep module: scene entities —
+│                     # cubes/faces/charger/ArUco presence, poses, labels,
+│                     # carried-cube pinning), style.css, models/
 ├── animation/          # AnimController + cozmo_anim.fbs schema
 ├── sound/              # audio.py (μ-law encoding), tts.py (offline TTS, WAV cache)
 ├── util/               # coords.py (frame transforms), util.py (Pose/Vector3/Angle), robot.py, filter.py, object.py
@@ -139,7 +142,7 @@ pycozmo_ng/             # Main library (import name: pycozmo_ng)
 
 **Markers (ArUco & charger).** Marker sizes are data, not code: `aruco_markers.json` at the project root (override with `PYCOZMO_NG_ARUCO_CONFIG`). A wrong size sets the reported distance wrong by the same factor. Dock on the charger marker via `navigator.dock_on_aruco()` (browser: `Z`).
 
-**Web viewer.** One server on port **8765**: `/` serves the viewer, `/raw-video`, `/annotated-video` and `/floor-video` are MJPEG streams. It renders robot, cubes, faces, charger marker, path trail, occupancy grid; streams the procedural face over the WebSocket; browser actions (drive, navigate, approach, dock, camera settings) arrive through `MsgRouter`. Carried cube: `state_builder` marks it `carried: true` and the browser pins it to the robot's rendered pose at a fixed forks-up height — the height is fixed by design, never read from lift telemetry, so it must not lerp on its own. The HUD "Carry" row reads the same on-demand `CarryDetector` as the public `.carry`.
+**Web viewer.** One server on port **8765**: `/` serves the viewer, `/raw-video`, `/annotated-video` and `/floor-video` are MJPEG streams. It renders robot, cubes, faces, charger marker, path trail, occupancy grid; streams the procedural face over the WebSocket; browser actions (drive, navigate, approach, dock, camera settings) arrive through `MsgRouter`. Cubes, faces, charger and ArUco are **scene entities** (see `GLOSSARY.md`): their presence, target poses, labels, per-frame lerp and carried-cube pinning live in `web/static/scene_entities.js` (`sync`/`tick`/`pickCubeId`); `index.html` only dispatches each broadcast into it. Carried cube: `state_builder` marks it `carried: true` and the browser pins it to the robot's rendered pose at a fixed forks-up height — the height is fixed by design, never read from lift telemetry, so it must not lerp on its own. The HUD "Carry" row reads the same on-demand `CarryDetector` as the public `.carry`.
 
 **TTS.** `Cozmo.say()` / `Client.say()` uses pyttsx3 offline with WAV caching; needs the system package `espeak-ng` on Linux (`sudo apt-get install espeak-ng`).
 
