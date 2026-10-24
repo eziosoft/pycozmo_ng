@@ -179,6 +179,32 @@ class TestFileServer:
             except web.HTTPNotFound:
                 pass
 
+    def test_serve_model_found(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            models_dir = os.path.join(tmpdir, "models")
+            os.makedirs(models_dir)
+            with open(os.path.join(models_dir, "cube.obj"), "w") as f:
+                f.write("v 0 0 0")
+
+            fs = FileServer(static_dir=tmpdir)
+            request = MagicMock()
+            request.match_info = {"filename": "cube.obj"}
+            response = _run_async(fs.serve_model(request))
+            assert response is not None
+
+    def test_serve_model_not_found(self):
+        from aiohttp import web
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            fs = FileServer(static_dir=tmpdir)
+            request = MagicMock()
+            request.match_info = {"filename": "missing.obj"}
+            try:
+                _run_async(fs.serve_model(request))
+                assert False, "Should have raised HTTPNotFound"
+            except web.HTTPNotFound:
+                pass
+
     def test_default_static_dir(self):
         FileServer()
         static_dir = os.path.join(os.path.dirname(__file__), "..", "web", "static")

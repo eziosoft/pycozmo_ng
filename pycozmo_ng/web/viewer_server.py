@@ -281,7 +281,7 @@ class WebViewerServer:
         # 3D model + texture assets for the viewer (OBJ/MTL/JPG) served from
         # <static_dir>/models/ — e.g. /models/cube.obj, /models/cube1.mtl,
         # /models/cube1.jpg. Must precede the /{filename} catch-all too.
-        app.router.add_get("/models/{filename}", self._file_server.serve_static)
+        app.router.add_get("/models/{filename}", self._file_server.serve_model)
         app.router.add_get("/{filename}", self._file_server.serve_static)
 
 

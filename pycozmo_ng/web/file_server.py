@@ -36,3 +36,17 @@ class FileServer:
         if os.path.isfile(filepath):
             return web.FileResponse(filepath)
         raise web.HTTPNotFound()
+
+    async def serve_model(self, request):
+        """Serve a 3D model/texture asset from ``<static_dir>/models/``.
+
+        The ``/models/{filename}`` route captures only the file name (the
+        ``models/`` prefix is part of the pattern), so it resolves against the
+        ``models/`` subdirectory — e.g. ``/models/cube.obj`` →
+        ``<static_dir>/models/cube.obj``.
+        """
+        filename = request.match_info["filename"]
+        filepath = os.path.join(self._static_dir, "models", filename)
+        if os.path.isfile(filepath):
+            return web.FileResponse(filepath)
+        raise web.HTTPNotFound()
