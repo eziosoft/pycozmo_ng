@@ -108,7 +108,7 @@ pycozmo_ng/             # Main library (import name: pycozmo_ng)
 │   ├── motion_controller.py, motion_token.py   # Running motion jobs + per-job cancellation handle
 │   └── remote_control.py   # RemoteControl — browser keyboard driving
 ├── cubes/              # BLE: manager (mapping/connection + keepalive), indicator (LED state), carry_state, identity (ID↔index ±1)
-├── web/                # WebViewerServer — WS + HTTP, MJPEG streams, MsgRouter, state_builder
+├── web/                # WebViewerServer — WS + HTTP, MJPEG streams, MsgRouter, state_builder, StateBroadcaster
 │   └── static/          # Three.js viewer: index.html (page), actions.js
 │                     # (browser actions: socket + wire send), scene_entities.js
 │                     # (deep module: scene entities — cubes/faces/charger/ArUco

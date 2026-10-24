@@ -26,6 +26,7 @@ from pycozmo_ng.camera.service import CameraService
 from pycozmo_ng.logger import logger
 from pycozmo_ng.navigation.world_map import WorldMap
 from pycozmo_ng.web.aruco_texture import ArucoTextureEndpoint
+from pycozmo_ng.web.broadcast import StateBroadcaster
 from pycozmo_ng.web.file_server import FileServer
 from pycozmo_ng.web.mjpeg_streamer import MjpegEndpoint
 from pycozmo_ng.web.msg_router import MsgRouter
@@ -56,6 +57,7 @@ class WebViewerServer:
     - :class:`FileServer` — static file serving
     - :class:`MjpegEndpoint` — raw/annotated/floor MJPEG streams
     - :class:`OccupancyDelivery` — when the occupancy grid PNG is sent
+    - :class:`StateBroadcaster` — dirty-flag + interval-throttle send policy
     - :func:`build_state_json` — world→scene state serialization
     """
 
@@ -71,11 +73,9 @@ class WebViewerServer:
         self.port = port
         self.world_map = world_map if world_map is not None else WorldMap()
         self.camera = camera
-        self.broadcast_interval_s = broadcast_interval_s
+        self.broadcaster = StateBroadcaster(interval_s=broadcast_interval_s)
         self._clients: set = set()
         self._start_time = time.time()
-        self._last_broadcast_time = 0.0
-        self._dirty = False  # state changed since last broadcast
 
         # Camera frame sources (image, frame_id) — thread-safe via GIL
         self._latest_raw_image = None
@@ -130,13 +130,18 @@ class WebViewerServer:
 
     # -- public interface (display concerns) --------------------------------
 
+    @property
+    def broadcast_interval_s(self) -> float:
+        """Send interval throttle between state broadcasts (seconds)."""
+        return self.broadcaster.interval_s
+
     def update_telemetry(self, **kwargs) -> None:
         """Store the latest robot telemetry for the browser HUD."""
         self._telemetry.update(kwargs)
 
     def broadcast(self):
         """Notify the server that the world state changed."""
-        self._dirty = True
+        self.broadcaster.mark_dirty()
         if not self._clients or self._broadcast_queue is None:
             return
         loop = self._ws_server.loop
@@ -222,12 +227,8 @@ class WebViewerServer:
             if not self._clients:
                 continue
             now = time.time()
-            if now - self._last_broadcast_time < self.broadcast_interval_s:
+            if not self.broadcaster.take(now):
                 continue
-            if not self._dirty:
-                continue
-            self._dirty = False
-            self._last_broadcast_time = now
             msg = self._build_state_json()
             await self._send_to_all(msg)
 

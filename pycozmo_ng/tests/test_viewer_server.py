@@ -1,8 +1,8 @@
 """Tests for WebViewerServer broadcast rate limiting and state management.
 
-Verifies that the _broadcast_loop respects broadcast_interval_s and that
-the server properly coalesces state updates without excessive calls to
-get_world_state.
+Verifies that the server properly coalesces state updates through the
+StateBroadcaster (dirty flag + interval throttle) without excessive calls
+to get_world_state.
 """
 
 import asyncio
@@ -28,7 +28,7 @@ class TestBroadcastInterval:
         server._broadcast_queue = asyncio.Queue()
         server._clients = set()
         server.broadcast()
-        assert server._dirty is True
+        assert server.broadcaster.dirty is True
 
     def test_broadcast_queued_with_clients(self):
         server = WebViewerServer()
@@ -39,23 +39,10 @@ class TestBroadcastInterval:
         mock_loop.call_soon_threadsafe = MagicMock()
         server._ws_server._loop = mock_loop
         server.broadcast()
-        assert server._dirty is True
+        assert server.broadcaster.dirty is True
 
 
 class TestBroadcastLoop:
-    def test_broadcast_interval_not_exceeded(self):
-        """Broadcast should not happen more often than broadcast_interval_s."""
-        server = WebViewerServer(broadcast_interval_s=0.5)
-        server._clients = set()
-        server._last_broadcast_time = time.time() - 0.1
-        # If interval not elapsed, should skip sending
-
-    def test_broadcast_interval_elapsed(self):
-        """Broadcast should happen when interval has elapsed."""
-        server = WebViewerServer(broadcast_interval_s=0.05)
-        server._last_broadcast_time = time.time() - 0.5
-        assert server._last_broadcast_time < time.time() - 0.05
-
     def test_no_clients_skips_broadcast(self):
         """Broadcast loop should skip when no clients connected."""
         server = WebViewerServer(broadcast_interval_s=0.05)
@@ -117,19 +104,15 @@ class TestWebViewerServerInit:
         server._broadcast_queue = MagicMock()
         server._broadcast_queue.qsize = lambda: 0
         server.broadcast()
-        assert server._dirty is True
+        assert server.broadcaster.dirty is True
 
-    def test_dirty_flag_resets_after_interval(self):
-        """_dirty flag should be reset when broadcast interval elapsed."""
+    def test_dirty_flag_consumed_on_send(self):
+        """The dirty flag is consumed only when the interval elapsed and we send."""
         server = WebViewerServer(broadcast_interval_s=0.0)
-        server._dirty = True
-        assert server._dirty is True
-        # Simulate interval elapsed
-        server._last_broadcast_time = 0.0
-        now = time.time()
-        if now - server._last_broadcast_time >= server.broadcast_interval_s and server._dirty:
-            server._dirty = False
-        assert server._dirty is False
+        server.broadcaster.mark_dirty()
+        assert server.broadcaster.dirty is True
+        assert server.broadcaster.take(time.time()) is True
+        assert server.broadcaster.dirty is False
 
     def test_uses_injected_world_map(self):
         """The composition root injects the world map; the server never creates the shared one."""
