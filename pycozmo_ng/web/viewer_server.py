@@ -278,6 +278,10 @@ class WebViewerServer:
         app.router.add_get("/floor-video", self._mjpeg_floor.handle)
         # Must precede the /{filename} catch-all, which would swallow it.
         app.router.add_get("/aruco-texture", self._aruco_texture.handle)
+        # 3D model + texture assets for the viewer (OBJ/MTL/JPG) served from
+        # <static_dir>/models/ — e.g. /models/cube.obj, /models/cube1.mtl,
+        # /models/cube1.jpg. Must precede the /{filename} catch-all too.
+        app.router.add_get("/models/{filename}", self._file_server.serve_static)
         app.router.add_get("/{filename}", self._file_server.serve_static)
 
 

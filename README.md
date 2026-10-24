@@ -152,6 +152,10 @@ One server (port **8765**) serves the page, the streams, and the WebSocket:
 - **Center** — Three.js scene: robot, cubes, faces, charger marker, planned path, occupancy grid
 - **Right** — telemetry HUD: battery, poses, cube states, carry status
 
+The cubes are rendered from the real 3D models (`pycozmo_ng/web/static/models/`):
+`/models/cube.obj` (geometry) + `/models/cubeN.mtl` + `/models/cubeN.jpg` (per-cube material/texture),
+served by the viewer server. Until a model is in place the scene falls back to a plain colored box.
+
 Controls in the browser:
 
 | Input                        | Action                                             |
@@ -167,7 +171,7 @@ Controls in the browser:
 | Camera panel                 | Gain, exposure, resolution, head light             |
 | Say box                      | Speak text through the robot (offline TTS)         |
 
-Endpoints: `/` (viewer), `/raw-video`, `/annotated-video`, `/floor-video` (MJPEG), `/aruco-texture?id=N` (marker textures).
+Endpoints: `/` (viewer), `/raw-video`, `/annotated-video`, `/floor-video` (MJPEG), `/aruco-texture?id=N` (marker textures), `/models/<file>` (3D models: `cube.obj`, `cubeN.mtl`, `cubeN.jpg`).
 
 ## The MCP endpoint for LLM clients
 

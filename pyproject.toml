@@ -37,11 +37,11 @@ include = ["pycozmo_ng*"]
 
 [tool.setuptools.package-data]
 pycozmo_ng = [
-    "assets/*.jpg",
-    "assets/*.obj",
-    "assets/*.mtl",
     "animation/*.fbs",
     "vision/cube_detector/cube_faces/*.jpg",
     "vision/charger_detector/marker/*.png",
     "web/static/*",
+    "web/static/models/*.obj",
+    "web/static/models/*.mtl",
+    "web/static/models/*.jpg",
 ]

@@ -232,6 +232,8 @@
   <script type="module">
     import * as THREE from 'three';
     import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
+    import { MTLLoader } from 'three/addons/loaders/MTLLoader.js';
 
     // -----------------------------------------------------------------------
     // MJPEG feed watchdog — reconnect feeds that aren't receiving frames
@@ -285,6 +287,11 @@
     const CARRY_H_MM = 114;           // forks up: MAX_LIFT_HEIGHT(92) + half cube
     const CARRY_CUBE_OPACITY = 0.85;  // carried cubes render more solid
     const CUBE_OPACITY = 0.45;
+    // 3D cube models: OBJ geometry + MTL material (with Kd texture) served by
+    // the viewer server from <static>/models/ — e.g. /models/cube.obj with the
+    // per-cube /models/cubeN.mtl + /models/cubeN.jpg texture pair.
+    const CUBE_MODEL_OBJ_URL = '/models/cube.obj';
+    const cubeModelPromises = {};  // cube id (e.g. "cube_1") -> load promise<{mesh, material}>
     // Charger marker (COZMO-65): 23 x 15 mm sticker on the dock — mirrors
     // CHARGER_*_MM in state_builder.py. Thin, because no yaw is fused yet.
     const CHARGER_COLOR = 0x00ff40;    // matches the annotated-stream overlay
@@ -817,6 +824,44 @@
       texture.needsUpdate = true;
     }
 
+    function loadCubeModel(id) {
+      const cached = cubeModelPromises[id];
+      if (cached) return cached;
+
+      const cubeNum = parseInt(id.replace('cube_', ''), 10);
+      const promise = (async () => {
+        const [objGroup, materialCreator] = await Promise.all([
+          new OBJLoader().loadAsync(CUBE_MODEL_OBJ_URL),
+          new MTLLoader().loadAsync(`/models/cube${cubeNum}.mtl`),
+        ]);
+        const mesh = objGroup.children.find((c) => c.isMesh);
+        if (!mesh) throw new Error(`cube ${cubeNum}: no mesh found in ${CUBE_MODEL_OBJ_URL}`);
+        const material = materialCreator.getAsArray()[0];
+        if (!material) throw new Error(`cube ${cubeNum}: MTL ${CUBE_MODEL_OBJ_URL} produced no material`);
+
+        // The OBJ is authored in centimeters; the viewer scene is millimeters.
+        const box = new THREE.Box3().setFromObject(mesh);
+        const size = box.getSize(new THREE.Vector3());
+        const maxDim = Math.max(size.x, size.y, size.z);
+        if (maxDim > 0) mesh.scale.setScalar(CUBE_SIZE / maxDim);
+
+        mesh.material = material;
+        if (material.map) {
+          material.map.colorSpace = THREE.SRGBColorSpace;
+          material.map.needsUpdate = true;
+        }
+        material.transparent = true;
+        material.opacity = CUBE_OPACITY;
+        return { mesh, material };
+      })();
+      promise.catch(() => {
+        // Allow a retry on the next createCube for this cube.
+        delete cubeModelPromises[id];
+      });
+      cubeModelPromises[id] = promise;
+      return promise;
+    }
+
     function createCube(id) {
       const group = new THREE.Group();
       const idx = parseInt(id.replace('cube_', ''), 10) - 1;
@@ -866,6 +911,27 @@
       group.userData = { targetPos: new THREE.Vector3(), targetQuat: new THREE.Quaternion(), label, carried: false, fillMat: mat };
       scene.add(group);
       cubeGroups[id] = group;
+
+      // Swap the placeholder box for the real OBJ model + textured MTL material.
+      loadCubeModel(id).then(
+        ({ mesh: modelMesh, material: modelMat }) => {
+          group.remove(mesh);
+          group.remove(wire);
+          mesh.geometry.dispose();
+          wire.geometry.dispose();
+          const modelWire = new THREE.LineSegments(
+            new THREE.EdgesGeometry(modelMesh.geometry),
+            new THREE.LineBasicMaterial({ color: 0xe3e8e6 })
+          );
+          group.add(modelWire);
+          group.add(modelMesh);
+          group.userData.fillMat = modelMat;
+        },
+        () => {
+          // Model unavailable — keep rendering the placeholder box.
+        }
+      );
+
       return group;
     }
 
@@ -877,6 +943,18 @@
           label.texture.dispose();
           label.material.dispose();
         }
+        g.traverse((child) => {
+          if (child.isMesh) {
+            child.geometry.dispose();
+            const mat = child.material;
+            const materials = Array.isArray(mat) ? mat : [mat];
+            for (const m of materials) {
+              m.dispose();
+              if (m.map) m.map.dispose();
+            }
+          }
+        });
+        delete cubeModelPromises[id];
         scene.remove(g);
         delete cubeGroups[id];
       }
