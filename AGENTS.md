@@ -37,7 +37,7 @@ mypy pycozmo_ng/                  # types
 pytest pycozmo_ng/tests/ -v       # tests — mocked, no robot needed
 ```
 
-There is no working CI: `.github/workflows/pythonpackage.yml` is a stale upstream leftover (dead branches, missing `requirements-dev.txt`), so these local gates are the only check. JS: no linter is configured — the viewer page JS lives in `pycozmo_ng/web/static/index.html`, with scene-entity logic in `pycozmo_ng/web/static/scene_entities.js`.
+There is no working CI: `.github/workflows/pythonpackage.yml` is a stale upstream leftover (dead branches, missing `requirements-dev.txt`), so these local gates are the only check. JS: no linter is configured; `pycozmo_ng/web/static/index.html` holds the viewer page (markup + composition), with scene-entity logic in `pycozmo_ng/web/static/scene_entities.js`. The browser JS is guarded by `pycozmo_ng/tests/test_viewer_js.py`, which runs `pycozmo_ng/tests/js/viewer_js_checks.mjs` through Node: a static sanity check that every identifier called bare (call/constructor position) in the inline script and every `static/*.js` module is actually defined — plus an actions.js smoke test against a stub WebSocket. It is not a full parser; bare references that are not calls (e.g. `setInterval(fn, …)`) are not caught. `node --check` alone is not enough: it only validates syntax, which is why the `connectWS is not defined` break reached live testing.
 
 ## Read CONTEXT.md first
 
