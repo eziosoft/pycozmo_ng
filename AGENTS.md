@@ -109,11 +109,18 @@ pycozmo_ng/             # Main library (import name: pycozmo_ng)
 │   └── remote_control.py   # RemoteControl — browser keyboard driving
 ├── cubes/              # BLE: manager (mapping/connection + keepalive), indicator (LED state), carry_state, identity (ID↔index ±1)
 ├── web/                # WebViewerServer — WS + HTTP, MJPEG streams, MsgRouter, state_builder, StateBroadcaster
-│   └── static/          # Three.js viewer: index.html (page), actions.js
-│                     # (browser actions: socket + wire send), scene_entities.js
-│                     # (deep module: scene entities — cubes/faces/charger/ArUco
-│                     # presence, poses, labels, carried-cube pinning), style.css,
-│                     # models/
+│   └── static/          # Three.js viewer: index.html (markup + composition:
+│                     # wiring, applyState dispatch, render loop, resize, start),
+│                     # feeds.js (MJPEG watchdog), viewer_scene.js (renderer/
+│                     # scene/camera/controls + lighting/grid/axes/floor),
+│                     # robot_view.js (robot box + floor overlay),
+│                     # map_overlays.js (occupancy/path trail/A*), face_display.js,
+│                     # camera_settings_panel.js, side_panels.js, remote_control.js,
+│                     # navigation.js (double-click navigate + nav markers),
+│                     # telemetry_hud.js, actions.js (browser actions: socket +
+│                     # wire send), scene_entities.js (scene entities — cube/
+│                     # face/charger/ArUco presence, poses, labels,
+│                     # carried-cube pinning), style.css, models/
 ├── animation/          # AnimController + cozmo_anim.fbs schema
 ├── sound/              # audio.py (μ-law encoding), tts.py (offline TTS, WAV cache)
 ├── util/               # coords.py (frame transforms), util.py (Pose/Vector3/Angle), robot.py, filter.py, object.py
