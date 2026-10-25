@@ -32,10 +32,10 @@ import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
 import { MTLLoader } from 'three/addons/loaders/MTLLoader.js';
 
 // --- Entity geometry & appearance (this module is their only consumer) ---
-const CUBE_SIZE = 44;
+
 const CUBE_COLORS = [0xff4444, 0x4444ff, 0x44cc44];
 // 3D cube models: OBJ geometry + MTL material (with Kd texture) served by
-// the viewer server from <static>/models/ — e.g. /models/cube.obj with the
+// the viewer server from <static>/models/ - e.g. /models/cube.obj with the
 // per-cube /models/cubeN.mtl + /models/cubeN.jpg texture pair.
 const CUBE_MODEL_OBJ_URL = '/models/cube.obj';
 // Carried cube (rides the forks): rendered locked to the robot pose.
@@ -43,15 +43,17 @@ const CARRY_FWD_MM = 55;          // cube centre ahead of the robot origin
 const CARRY_H_MM = 114;           // forks up: MAX_LIFT_HEIGHT(92) + half cube
 const CARRY_CUBE_OPACITY = 0.85;  // carried cubes render more solid
 const CUBE_OPACITY = 0.45;
-// Charger marker (COZMO-65): 23 x 15 mm sticker on the dock — mirrors
-// CHARGER_*_MM in state_builder.py. Thin, because no yaw is fused yet.
+// Cube geometry size (mm) comes from the per-cube "size" the state payload
+// carries (CUBE_SIZE_MM in state_builder.py) - the client does not mirror it.
+// Charger marker (COZMO-65): thin sticker on the dock; the fused payload
+// carries its width/height (CHARGER_WIDTH_MM/HEIGHT_MM in state_builder.py).
 const CHARGER_COLOR = 0x00ff40;    // matches the annotated-stream overlay
 const CHARGER_THICK_MM = 6;
 // ArUco markers: textured plane sized by the per-ID size_mm from the
 // world map; the bitmap comes from GET /aruco-texture?id=N (rendered
 // server-side with the same dictionary detection uses).
 const ARUCO_LABEL_COLOR = '#ff00ff';  // matches the annotated-stream overlay
-const ARUCO_THICK_MM = 3;             // edge outline only — texture carries the face
+const ARUCO_THICK_MM = 3;             // edge outline only - texture carries the face
 const FACE_GLOBE_RADIUS = 12;
 
 // Per-frame lerp/slerp factor shared by every entity kind.
@@ -141,7 +143,7 @@ export function createSceneEntities(scene, options = {}) {
   // -----------------------------------------------------------------------
   // Cubes (light cubes 1–3)
   // -----------------------------------------------------------------------
-  function loadCubeModel(id) {
+  function loadCubeModel(id, cubeSize) {
     const cached = cubeModelPromises[id];
     if (cached) return cached;
 
@@ -160,8 +162,7 @@ export function createSceneEntities(scene, options = {}) {
       const box = new THREE.Box3().setFromObject(mesh);
       const size = box.getSize(new THREE.Vector3());
       const maxDim = Math.max(size.x, size.y, size.z);
-      if (maxDim > 0) mesh.scale.setScalar(CUBE_SIZE / maxDim);
-
+      if (maxDim > 0) mesh.scale.setScalar(cubeSize / maxDim);
       mesh.material = material;
       if (material.map) {
         material.map.colorSpace = THREE.SRGBColorSpace;
@@ -179,12 +180,12 @@ export function createSceneEntities(scene, options = {}) {
     return promise;
   }
 
-  function createCube(id) {
+  function createCube(id, size) {
     const group = new THREE.Group();
     const idx = parseInt(id.replace('cube_', ''), 10) - 1;
     const color = CUBE_COLORS[idx] || 0x00ccaa;
 
-    const geo = new THREE.BoxGeometry(CUBE_SIZE, CUBE_SIZE, CUBE_SIZE);
+    const geo = new THREE.BoxGeometry(size, size, size);
     const wire = new THREE.LineSegments(
       new THREE.EdgesGeometry(geo),
       new THREE.LineBasicMaterial({ color: 0xe3e8e6 })
@@ -199,7 +200,7 @@ export function createSceneEntities(scene, options = {}) {
     const mesh = new THREE.Mesh(geo, mat);
     group.add(mesh);
 
-    const axLen = CUBE_SIZE * 0.6;
+    const axLen = size * 0.6;
     const axGeo = new THREE.BufferGeometry().setFromPoints([
       new THREE.Vector3(0, 0, 0),
       new THREE.Vector3(axLen, 0, 0),
@@ -221,7 +222,7 @@ export function createSceneEntities(scene, options = {}) {
     const blueLine = new THREE.Line(azGeo, new THREE.LineBasicMaterial({ color: 0x0000ff }));
     group.add(blueLine);
 
-    const label = createLabel(group, 'Cube ' + (idx + 1), '#ffffff', CUBE_SIZE / 2 + 10);
+    const label = createLabel(group, 'Cube ' + (idx + 1), '#ffffff', size / 2 + 10);
     label.sprite.visible = false;
 
     group.userData = { targetPos: new THREE.Vector3(), targetQuat: new THREE.Quaternion(), label, carried: false, fillMat: mat };
@@ -229,7 +230,7 @@ export function createSceneEntities(scene, options = {}) {
     cubeGroups[id] = group;
 
     // Swap the placeholder box for the real OBJ model + textured MTL material.
-    loadCubeModel(id).then(
+    loadCubeModel(id, size).then(
       ({ mesh: modelMesh, material: modelMat }) => {
         group.remove(mesh);
         group.remove(wire);
@@ -289,7 +290,7 @@ export function createSceneEntities(scene, options = {}) {
     for (const c of list) {
       seen.add(c.id);
       let g = cubeGroups[c.id];
-      if (!g) g = createCube(c.id);
+      if (!g) g = createCube(c.id, c.size);
 
       g.userData.targetPos.set(c.position[0], c.position[1], c.position[2]);
       g.userData.targetQuat.copy(quatFromRows(c.rotation));
@@ -435,7 +436,7 @@ export function createSceneEntities(scene, options = {}) {
 
   function syncCharger(charger) {
     if (charger) {
-      if (!chargerGroup) createCharger(charger.width || 23, charger.height || 15);
+      if (!chargerGroup) createCharger(charger.width, charger.height);
       chargerGroup.userData.targetPos.set(
         charger.position[0], charger.position[1], charger.position[2]
       );
