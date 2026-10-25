@@ -19,9 +19,7 @@ import pytest
 
 SCRIPT = Path(__file__).resolve().parent / "js" / "viewer_js_checks.mjs"
 
-requires_node = pytest.mark.skipif(
-    shutil.which("node") is None, reason="node not available"
-)
+requires_node = pytest.mark.skipif(shutil.which("node") is None, reason="node not available")
 
 
 @requires_node
@@ -43,7 +41,7 @@ class TestViewerJsChecks:
         """A call to a non-existent function must fail the local check."""
         broken = tmp_path / "index.html"
         broken.write_text(
-            "<!DOCTYPE html><html><body><script type=\"module\">\n"
+            '<!DOCTYPE html><html><body><script type="module">\n'
             "import * as THREE from 'three';\n"
             "const scene = new THREE.Scene();\n"
             "scene.add(new THREE.GridHelper(2000, 20));\n"

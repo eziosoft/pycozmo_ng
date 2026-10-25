@@ -109,7 +109,12 @@ function checkFileReferences(label, js) {
     'delete', 'in', 'of', 'await', 'yield', 'else', 'do', 'case', 'throw', 'break', 'continue',
   ]);
   const addIdentifier = (raw) => {
-    const name = raw.trim().split(/\s+as\s+/).pop().trim();
+    let name = raw.trim();
+    // renamed binding: `b: c` — the bound name is after the colon
+    if (name.includes(':')) name = name.slice(name.lastIndexOf(':') + 1);
+    else name = name.split(/\s+as\s+/).pop();
+    // strip declared default values: `keyFn = ...` or `d = 1`
+    name = name.split('=')[0].replace(/[{}[\]]/g, '').trim();
     if (name) defined.add(name);
   };
   for (const re of [
@@ -120,6 +125,10 @@ function checkFileReferences(label, js) {
     // parameter lists (plain and defaulted): collect the parameter names, so
     // e.g. `keyFn = (k) => k` followed by a call `keyFn(k)` is not flagged.
     /function\s+[A-Za-z_$][\w$]*\s*\(([^)]*)/g,
+    // destructured declarations: const { a, b: c, d = 1 } = f() — the
+    // bound names (c for `b: c`, d for `d = 1`) are in scope afterwards.
+    /\b(?:const|let|var)\s*\{([^}]*)\}\s*=/g,
+    /\b(?:const|let|var)\s*\[([^\]]*)\]\s*=/g,
     /import\s*\{([^}]*)\}\s*from/g,
     /import\s*\*\s*as\s+([A-Za-z_$][\w$]*)/g,
     /import\s+([A-Za-z_$][\w$]*)\s+from/g,
