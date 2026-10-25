@@ -19,3 +19,4 @@ __pycache__/
 # OpenCode local config (per-machine MCP ports, etc.)
 /opencode.json
 .opencode/
+.venv
