@@ -17,6 +17,7 @@ from pycozmo_ng.vision.calibration.camera_calibration import CameraCalibration
 from pycozmo_ng.vision.calibration.robot_center_calibration import RobotCenterCalibration
 from pycozmo_ng.vision.charger_detector.charger_detection import ChargerDetection
 from pycozmo_ng.vision.charger_detector.charger_template import load_charger_template
+from pycozmo_ng.vision.cube_detector.cube_detector import TEMPLATE_SOURCE_SIZE
 from pycozmo_ng.vision.interfaces import (
     ArucoDetector,
     ChargerDetector,
@@ -344,14 +345,20 @@ class DetectionPipeline:
 
 
 def load_marker_templates(marker_dir: str | None = None) -> list[np.ndarray]:
-    """Load and preprocess marker templates from disk.
+    """Load marker templates from disk.
+
+    The template is the marker's **full printed extent** — the black frame
+    included — resized to a square. Which region of that extent the matcher
+    compares is decided by ``CozmoCubeDetector.template_alignments``: the
+    detector derives its own crops from this image, so the loader stays out of
+    the alignment business and no source information is thrown away here.
 
     Args:
         marker_dir: Directory containing marker template JPGs. Defaults to
             ``pycozmo_ng/vision/cube_detector/cube_faces``.
 
     Returns:
-        List of preprocessed marker templates as numpy arrays.
+        List of marker template images (``TEMPLATE_SOURCE_SIZE`` square).
     """
     import glob
     import os
@@ -368,18 +375,14 @@ def load_marker_templates(marker_dir: str | None = None) -> list[np.ndarray]:
 
     logger.info(f"Loading {len(template_files)} marker templates")
     target_markers = []
-    for idx, img_path in enumerate(template_files):
+    for img_path in template_files:
         img = cv2.imread(img_path, cv2.IMREAD_GRAYSCALE)
         if img is None:
             logger.warning(f"Failed to load {os.path.basename(img_path)}")
             continue
-        # Process template: crop, resize, add border
-        h, w = img.shape
-        offset = 18
-        img = img[offset : h - offset, offset : w - offset]
-        img = cv2.resize(img, (26, 26), interpolation=cv2.INTER_AREA)
-        img_with_border = cv2.copyMakeBorder(img, 3, 3, 3, 3, cv2.BORDER_CONSTANT, value=255)
-        target_markers.append(img_with_border)
+        target_markers.append(
+            cv2.resize(img, (TEMPLATE_SOURCE_SIZE, TEMPLATE_SOURCE_SIZE), interpolation=cv2.INTER_AREA)
+        )
 
     if not target_markers:
         raise RuntimeError("No valid marker templates could be loaded")
@@ -415,9 +418,11 @@ def create_default_detection_pipeline(
     # Import concrete implementations
     from pycozmo_ng.vision.calibration.robot_center import RobotCenterDetector
     from pycozmo_ng.vision.cube_detector.cube_detector import (
+        CUBE_MATCH_MARGIN,
         CozmoCubeDetector,
         CubeFusionTracker,
     )
+    from pycozmo_ng.vision.cube_detector.marker_verification import MarkerVerifier
     from pycozmo_ng.vision.face_detector import FaceDetector
 
     # Load markers
@@ -441,6 +446,8 @@ def create_default_detection_pipeline(
         max_detections=max_detections,
         denoise_strength=denoise_strength,
         reject_markers=[charger_template] if charger_template is not None else None,
+        verifier=MarkerVerifier(),
+        margin=CUBE_MATCH_MARGIN,
     )
 
     # Create fusion tracker

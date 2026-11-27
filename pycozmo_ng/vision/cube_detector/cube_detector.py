@@ -3,6 +3,47 @@ from collections import defaultdict
 import cv2
 import numpy as np
 
+from pycozmo_ng.vision.cube_detector.marker_match import MarkerMatch
+from pycozmo_ng.vision.cube_detector.marker_verification import MarkerVerifier
+
+#: Fractions of each template image cropped off every side before it is
+#: resized to the 32x32 patch grid.
+#:
+#: A candidate quad can be recovered from two different contours of the same
+#: printed marker — its outer boundary (the whole marker, black frame included)
+#: and the inner boundary of that frame (the white field alone) — and which one
+#: the contour stage finds first depends on lighting and blur. The two differ
+#: by the frame's width (~9 % of the marker), so a single crop cannot cover
+#: both. Scoring against several crops costs a few extra rows in the matcher's
+#: matrix and removes the coin-flip: the engine's own idea of a marker is the
+#: full printed square (its bright/dark probes sit on the frame), so a small
+#: crop is primary and the larger ones search inward.
+#:
+#: The ladder is shared by both marker families; each family's black frame sits
+#: at a slightly different relative inset in its source photo (cube faces ~4 %,
+#: the charger's rectangle ~10 %), and every step resamples downwards so the
+#: matching work stays the same.
+TEMPLATE_ALIGNMENTS = (0.04, 0.10, 0.18)
+
+#: Side length every template and every candidate patch is resized to.
+PATCH_SIZE = 32
+
+#: Side length marker sources are normalised to at load time. Twice the patch
+#: grid, so every alignment crop still resamples downwards (no invented
+#: detail) while leaving the crops enough resolution to differ.
+TEMPLATE_SOURCE_SIZE = 64
+
+#: Markers per physical object: six faces per light cube. Used to decide which
+#: runner-up scores count against a match.
+MARKERS_PER_CUBE = 6
+
+#: Minimum lead a cube's best face must hold over the best face of *another*
+#: cube. The bottom and top faces of different cubes are near-identical prints
+#: (they correlate ~0.6 with each other), so within-cube ambiguity is normal and
+#: ignored; between-cube ambiguity is not — that is what turns a random quad
+#: into a phantom cube in the world map.
+CUBE_MATCH_MARGIN = 0.05
+
 
 def _is_convex_quad(pts: np.ndarray) -> bool:
     """True when the 4 points form a convex, consistently wound quadrilateral."""
@@ -198,8 +239,9 @@ class CubeFusionTracker:
 
             cube_rotation = face_rotation @ R_cube_to_face.T
 
-            # Wall faces need 180° flip around X-axis to correct orientation
-            R_flip = np.array([[1, 0, 0], [0, -1, 0], [0, 0, -1]], dtype=np.float32)
+            # Wall faces: undo the 180° about Y that the marker's printed
+            # orientation carries relative to the face frame solvePnP returns.
+            R_flip = np.array([[-1, 0, 0], [0, 1, 0], [0, 0, -1]], dtype=np.float32)
             cube_rotation = cube_rotation @ R_flip
 
         elif face_type == "top":
@@ -211,7 +253,7 @@ class CubeFusionTracker:
             cube_rotation = face_rotation @ R_cube_to_face.T
 
             # Top marker is mounted upside-down: rotate 180° around Z-axis
-            R_flip_marker = np.array([[-1, 0, 0], [0, -1, 0], [0, 0, 1]], dtype=np.float32)
+            R_flip_marker = np.array([[-1, 0, 0], [0, 1, 0], [0, 0, -1]], dtype=np.float32)
             cube_rotation = cube_rotation @ R_flip_marker
 
         elif face_type == "bottom":
@@ -222,7 +264,7 @@ class CubeFusionTracker:
             cube_rotation = face_rotation @ R_cube_to_face.T
 
             # Bottom marker orientation correction
-            R_flip_marker = np.array([[-1, 0, 0], [0, -1, 0], [0, 0, 1]], dtype=np.float32)
+            R_flip_marker = np.array([[-1, 0, 0], [0, 1, 0], [0, 0, -1]], dtype=np.float32)
             cube_rotation = cube_rotation @ R_flip_marker
 
         else:
@@ -247,9 +289,15 @@ class CozmoCubeDetector:
         denoise_strength=7,
         aspect_range=(0.3, 3.0),
         reject_markers=None,
+        verifier: MarkerVerifier | None = None,
+        margin: float = 0.0,
+        template_alignments=TEMPLATE_ALIGNMENTS,
+        markers_per_object: int = MARKERS_PER_CUBE,
+        match_mask_px: int = 4,
     ):
         """
-        :param target_markers: List of 32x32 gray bitmaps (numpy arrays).
+        :param target_markers: Marker images (square, any resolution above
+            32x32) — one per printable marker.
         :param square_size_mm: Real life square side length in mm (default 20.0).
             WARNING: this default is an unverified guess based on the printed
             marker size relative to the JPG templates; it controls the absolute
@@ -267,6 +315,17 @@ class CozmoCubeDetector:
             A quad is skipped when the best score among these beats the best
             target-marker score — symmetric guard keeping the two detector
             families from claiming the same quad.
+        :param verifier: Bright/dark probe test applied to the patch before the
+            pose is solved. ``None`` disables it — the charger detector, whose
+            marker is a rectangle with different probes, leaves it off.
+        :param margin: Minimum lead the winner must hold over the best score of
+            a *different* object. A patch that fits two cubes equally well is
+            not evidence for either, and those are exactly the quads that
+            wander into the world map as phantom cubes.
+        :param template_alignments: Template crop fractions to score against
+            (see ``TEMPLATE_ALIGNMENTS``).
+        :param markers_per_object: Markers that share one object identity (six
+            faces per cube); scores within a group never count as a runner-up.
         """
         self.camera_matrix = camera_matrix
         self.dist_coeffs = dist_coeffs
@@ -279,6 +338,20 @@ class CozmoCubeDetector:
         self.max_area_ratio = max_area_ratio
         self.denoise_strength = denoise_strength
         self.aspect_range = aspect_range
+        self.verifier = verifier
+        self.margin = float(margin)
+        self.template_alignments = tuple(template_alignments)
+        self.markers_per_object = max(1, int(markers_per_object))
+        self.match_mask_px = max(0, int(match_mask_px))
+        m = np.ones((PATCH_SIZE, PATCH_SIZE), dtype=np.float32)
+        if self.match_mask_px > 0:
+            k = self.match_mask_px
+            m[:k, :] = 0.0
+            m[-k:, :] = 0.0
+            m[:, :k] = 0.0
+            m[:, -k:] = 0.0
+        self._match_mask = m
+        self._match_mask_bool = m.astype(bool)
         self.pnp_flags = cv2.SOLVEPNP_IPPE_SQUARE
         self.clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8)) if use_clahe else None
 
@@ -286,22 +359,34 @@ class CozmoCubeDetector:
         s = self.square_size / 2.0
         self.obj_points = np.array([[-s, s, 0], [s, s, 0], [s, -s, 0], [-s, -s, 0]], dtype=np.float32)
 
-        # Pre-compute all rotations of target markers and normalize them once
-        self.rotated_markers = self._rotate_markers(self.target_markers)
+        # Pre-compute all rotations of the primary alignment (the patches a
+        # frontal marker produces); the full bank below adds the other
+        # alignments on top.
+        self.rotated_markers = self._rotate_markers(
+            self._aligned_variants(self.target_markers, self.template_alignments[:1])
+        )
 
         # Negative templates for symmetric rejection (COZMO-65)
-        self.reject_rotated = self._rotate_markers(reject_markers or [])
+        self.reject_rotated = self._rotate_markers(
+            self._aligned_variants(reject_markers or [], self.template_alignments)
+        )
 
         # Matching matrices: ``cv2.TM_CCOEFF_NORMED`` on equal-sized patches is
         # exactly the zero-mean normalised correlation, so every template can be
         # scored in one matrix-vector product instead of one ``matchTemplate``
         # call each. On a busy frame that is the difference between 27 ms and a
         # few ms per frame (72 calls per candidate quad).
-        self._marker_ids, self._marker_rotations, self._marker_matrix = self._build_match_matrix(self.rotated_markers)
-        _reject_ids, _reject_rotations, self._reject_matrix = self._build_match_matrix(self.reject_rotated)
+        self._marker_ids, self._marker_rotations, self._marker_groups, self._marker_alignments, self._marker_matrix = (
+            self._build_match_matrix(self._aligned_bank(self.target_markers, self.template_alignments))
+        )
+        self._reject_matrix = self._build_match_matrix(
+            self._aligned_bank(reject_markers or [], self.template_alignments)
+        )[4]
 
         # Perspective transform points
-        self.dst_pts = np.array([[0, 0], [31, 0], [31, 31], [0, 31]], dtype=np.float32)
+        self.dst_pts = np.array(
+            [[0, 0], [PATCH_SIZE - 1, 0], [PATCH_SIZE - 1, PATCH_SIZE - 1], [0, PATCH_SIZE - 1]], dtype=np.float32
+        )
 
         # Face type and rotation lookup tables
         self.face_type_lookup = ["wall", "wall", "wall", "wall", "bottom", "top"]
@@ -400,50 +485,90 @@ class CozmoCubeDetector:
         return quad
 
     @staticmethod
-    def _rotate_markers(markers):
-        """Normalize markers and pre-compute all four 90-degree rotations."""
-        rotated = []
+    def _aligned_variants(markers, alignments):
+        """Resize each marker to the patch grid at every crop alignment.
+
+        :param markers: Marker images (any resolution; square for cubes).
+        :param alignments: Fractions cropped off each side before resizing.
+        :return: One list of 32x32 variants per marker.
+        """
+        variants = []
         for marker in markers:
-            normalized = cv2.normalize(marker, None, 0, 255, cv2.NORM_MINMAX)
-            rotations = [normalized]
-            for rot in range(1, 4):
-                rotations.append(np.rot90(normalized, rot))
-            rotated.append(rotations)
-        return rotated
+            height, width = marker.shape[:2]
+            per_marker = []
+            for alignment in alignments:
+                ox = round(width * alignment)
+                oy = round(height * alignment)
+                crop = marker[oy : height - oy, ox : width - ox] if ox or oy else marker
+                per_marker.append(cv2.resize(crop, (PATCH_SIZE, PATCH_SIZE), interpolation=cv2.INTER_AREA))
+            variants.append(per_marker)
+        return variants
 
     @staticmethod
-    def _build_match_matrix(rotated_markers):
-        """Flatten templates into a zero-mean, unit-norm row matrix.
+    def _aligned_bank(markers, alignments):
+        """Flatten aligned variants into ``(marker_id, alignment, image)``."""
+        bank = []
+        for marker_id, per_marker in enumerate(CozmoCubeDetector._aligned_variants(markers, alignments)):
+            for alignment, variant in zip(alignments, per_marker):
+                bank.append((marker_id, float(alignment), variant))
+        return bank
 
-        Rows are ``(marker_id, rotation)`` pairs in scan order, so a single
-        dot product scores a patch against every template and rotation at once.
+    @staticmethod
+    def _rotate_markers(variants):
+        """Pre-compute all four 90-degree rotations of each marker variant."""
+        rotations = []
+        for per_marker in variants:
+            for variant in per_marker:
+                rotations.append([np.ascontiguousarray(np.rot90(variant, rot)) for rot in range(4)])
+        return rotations
+
+    def _build_match_matrix(self, bank):
+        """Flatten the bank into a zero-mean, unit-norm row matrix.
+
+        Rows are ``(marker_id, alignment, rotation)`` triples in scan order, so
+        a single dot product scores a patch against every template at once.
+        Rows that carry no signal (a constant image) are dropped.
         """
         rows = []
         ids = []
         rotations = []
-        for marker_id, marker_rotations in enumerate(rotated_markers):
-            for rotation, template in enumerate(marker_rotations):
-                flat = template.astype(np.float32).ravel()
-                flat = flat - flat.mean()
+        groups = []
+        alignments = []
+        mask = self._match_mask
+        mask_bool = self._match_mask_bool
+        for marker_id, alignment, variant in bank:
+            for rotation in range(4):
+                t = np.rot90(variant, rotation).astype(np.float32)
+                t = (t - t[mask_bool].mean()) * mask
+                flat = t.ravel()
                 norm = float(np.linalg.norm(flat))
-                if norm > 1e-6:
-                    flat = flat / norm
-                rows.append(flat)
+                if norm <= 1e-6:
+                    continue
+                rows.append(flat / norm)
                 ids.append(marker_id)
                 rotations.append(rotation)
+                groups.append(marker_id // self.markers_per_object)
+                alignments.append(alignment)
         if not rows:
-            return np.empty(0, dtype=int), np.empty(0, dtype=int), np.empty((0, 1024), dtype=np.float32)
+            empty = np.empty(0, dtype=int)
+            return empty, empty, empty, np.empty(0), np.empty((0, PATCH_SIZE * PATCH_SIZE), dtype=np.float32)
         return (
             np.asarray(ids, dtype=int),
             np.asarray(rotations, dtype=int),
+            np.asarray(groups, dtype=int),
+            np.asarray(alignments, dtype=float),
             np.vstack(rows).astype(np.float32),
         )
 
-    @staticmethod
-    def _normalized_patch(patch: np.ndarray) -> np.ndarray | None:
-        """Zero-mean, unit-norm flattening of a patch; ``None`` when featureless."""
-        flat = patch.astype(np.float32).ravel()
-        flat = flat - flat.mean()
+    def _normalized_patch(self, patch: np.ndarray) -> np.ndarray | None:
+        """Zero-mean, unit-norm flattening of a patch; ``None`` when featureless.
+
+        The outer frame is masked out and excluded from the mean, matching the
+        template matrix built by :meth:`_build_match_matrix`.
+        """
+        p = patch.astype(np.float32)
+        p = (p - p[self._match_mask_bool].mean()) * self._match_mask
+        flat = p.ravel()
         norm = float(np.linalg.norm(flat))
         if norm <= 1e-6:
             return None
@@ -533,13 +658,26 @@ class CozmoCubeDetector:
             pts = quad
 
             patch = self._extract_patch(img, pts)
-            marker_id, score, marker_rotation = self._match_marker(patch)
+            match = self._score_patch(patch)
 
-            if score > self.score_threshold:
+            if match.score > self.score_threshold:
                 # Symmetric guard (COZMO-65): another marker family
                 # matches this quad better — it is not ours.
-                if self._match_reject_markers(patch) > score:
+                if self._match_reject_markers(patch) > match.score:
                     continue
+
+                # Ambiguity gate: a patch that fits two different objects
+                # equally well is not evidence for either.
+                if match.margin < self.margin:
+                    continue
+
+                # Structural gate: a printed marker is a bright field inside a
+                # dark frame. Anything else that reached the matcher (a photo
+                # frame, a floor tile) fails here.
+                if self.verifier is not None and not self.verifier.verify(patch).ok:
+                    continue
+
+                marker_id, score, marker_rotation = match.marker_id, match.score, match.rotation
 
                 # Drop clips: a quad touching the image border is truncated
                 # and its solvePnP pose is garbage.
@@ -705,7 +843,7 @@ class CozmoCubeDetector:
         y1 = min(img.shape[0], y + h + pad)
         roi = img[y0:y1, x0:x1]
         if roi.size == 0:
-            return np.zeros((32, 32), dtype=np.uint8)
+            return np.zeros((PATCH_SIZE, PATCH_SIZE), dtype=np.uint8)
         # Offset src_pts relative to ROI
         offset_pts = src_pts - np.array([[x0, y0]], dtype=np.float32)
         # Scale ROI to a larger size to preserve quality after warp
@@ -714,25 +852,45 @@ class CozmoCubeDetector:
         scaled_roi = cv2.resize(roi, (roi_w * scale, roi_h * scale), interpolation=cv2.INTER_LINEAR)
         scaled_pts = offset_pts * scale
         M = cv2.getPerspectiveTransform(scaled_pts.astype(np.float32), self.dst_pts)
-        patch = cv2.warpPerspective(scaled_roi, M, (32, 32), flags=cv2.INTER_LINEAR)
-        return cv2.normalize(patch, None, 0, 255, cv2.NORM_MINMAX)
+        # Raw intensities: the matcher normalises internally (correlation is
+        # invariant to that), and the bright/dark verifier needs the levels.
+        return cv2.warpPerspective(scaled_roi, M, (PATCH_SIZE, PATCH_SIZE), flags=cv2.INTER_LINEAR)
+
+    def _score_patch(self, patch) -> MarkerMatch:
+        """Score a patch against the template bank.
+
+        Returns the best match together with the best score belonging to a
+        *different* object (``runner_up``) — the two together say whether the
+        frame actually distinguishes an object or merely produced a patch that
+        sits between several.
+        """
+        if self._marker_matrix.shape[0] == 0:
+            return MarkerMatch(-1, 0, -1.0, -1.0, 0.0)
+        vector = self._normalized_patch(patch)
+        if vector is None:
+            return MarkerMatch(-1, 0, -1.0, -1.0, 0.0)
+        scores = self._marker_matrix @ vector
+        best = int(np.argmax(scores))
+        other_objects = scores[self._marker_groups != self._marker_groups[best]]
+        runner_up = float(np.max(other_objects)) if other_objects.size else -1.0
+        return MarkerMatch(
+            marker_id=int(self._marker_ids[best]),
+            rotation=int(self._marker_rotations[best]),
+            score=float(scores[best]),
+            runner_up=runner_up,
+            alignment=float(self._marker_alignments[best]),
+        )
 
     def _match_marker(self, patch):
-        """Compares the patch against known 32x32 bitmaps, checking rotations.
+        """Compares the patch against known marker bitmaps, checking rotations.
 
         Scores every template in one matrix-vector product: ``TM_CCOEFF_NORMED``
         on equal-sized images is the zero-mean normalised correlation, so this
         is the same score ``cv2.matchTemplate`` would return.
         Returns: (marker_id, score, rotation_index) where rotation_index is 0-3
         """
-        if self._marker_matrix.shape[0] == 0:
-            return -1, -1.0, 0
-        vector = self._normalized_patch(patch)
-        if vector is None:
-            return -1, -1.0, 0
-        scores = self._marker_matrix @ vector
-        best = int(np.argmax(scores))
-        return int(self._marker_ids[best]), float(scores[best]), int(self._marker_rotations[best])
+        match = self._score_patch(patch)
+        return match.marker_id, match.score, match.rotation
 
     def _order_points(self, pts):
         """Order points in clockwise order starting from the top-left."""

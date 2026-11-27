@@ -97,7 +97,7 @@ def make_charger_detector(charger_template, cube_templates) -> ChargerDetector:
 
 class TestTemplate:
     def test_template_shape(self, charger_template):
-        assert charger_template.shape == (32, 32)
+        assert charger_template.shape == (64, 64)
         assert charger_template.dtype == np.uint8
 
     def test_missing_template_raises(self):

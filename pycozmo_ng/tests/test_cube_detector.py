@@ -96,7 +96,7 @@ class TestExtractPatch:
             dist_coeffs=np.zeros(5),
             target_markers=markers,
         )
-        marker = cv2.normalize(markers[0], None, 0, 255, cv2.NORM_MINMAX)
+        marker = detector.rotated_markers[0][0]
         img = np.zeros((240, 320), dtype=np.uint8)
         img[100:132, 100:132] = marker
         quad = np.array(
@@ -120,7 +120,9 @@ class TestMatchMarker:
 
         ``_match_marker`` scores every template in one dot product; if the
         normalisation ever drifts the scores change silently and the detection
-        threshold stops meaning what it says.
+        threshold stops meaning what it says. The bank is every template at
+        every alignment and rotation, so the expectation is the maximum over
+        all of them.
         """
         markers = load_marker_templates()
         detector = CozmoCubeDetector(
@@ -130,16 +132,27 @@ class TestMatchMarker:
         )
         rng = np.random.default_rng(0)
         patches = [
-            markers[0],
-            np.rot90(markers[3], 2).copy(),
+            detector.rotated_markers[0][0],
+            np.rot90(detector.rotated_markers[3][0], 2).copy(),
             rng.integers(0, 255, (32, 32), dtype=np.uint8),
         ]
+        bank = detector._aligned_bank(markers, detector.template_alignments)
+        mask = detector._match_mask
+        mask_bool = detector._match_mask_bool
+
+        def masked_unit(img):
+            p = img.astype(np.float32)
+            p = (p - p[mask_bool].mean()) * mask
+            n = float(np.linalg.norm(p))
+            return (p / n).ravel() if n > 1e-6 else None
+
         for patch in patches:
             marker_id, score, rotation = detector._match_marker(patch)
+            pv = masked_unit(patch)
             expected = max(
-                (float(cv2.matchTemplate(patch, template, cv2.TM_CCOEFF_NORMED)[0][0]), i, r)
-                for i, rotations in enumerate(detector.rotated_markers)
-                for r, template in enumerate(rotations)
+                (float(np.dot(masked_unit(np.rot90(variant, rot)), pv)), i, rot)
+                for i, _alignment, variant in bank
+                for rot in range(4)
             )
             assert (marker_id, rotation) == (expected[1], expected[2])
             assert score == pytest.approx(expected[0], abs=1e-5)
@@ -151,8 +164,7 @@ class TestMatchMarker:
             dist_coeffs=np.zeros(5),
             target_markers=markers,
         )
-        marker = cv2.normalize(markers[0], None, 0, 255, cv2.NORM_MINMAX)
-        marker_id, score, rotation = detector._match_marker(marker)
+        marker_id, score, rotation = detector._match_marker(detector.rotated_markers[0][0])
         assert marker_id >= 0
         assert score > 0.9
         assert 0 <= rotation <= 3
@@ -164,7 +176,7 @@ class TestMatchMarker:
             dist_coeffs=np.zeros(5),
             target_markers=markers,
         )
-        rotated = np.rot90(markers[0], 1)
+        rotated = np.rot90(detector.rotated_markers[0][0], 1)
         marker_id, score, _rotation = detector._match_marker(rotated)
         assert marker_id >= 0
         assert score > 0.9

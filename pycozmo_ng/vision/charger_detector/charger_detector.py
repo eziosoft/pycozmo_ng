@@ -62,6 +62,7 @@ class ChargerDetector(CozmoCubeDetector):
             aspect_range=aspect_range,
             max_detections=max_detections,
             min_area=min_area,
+            markers_per_object=1,
             **kwargs,
         )
         hw, hh = width_mm / 2.0, height_mm / 2.0

@@ -12,16 +12,12 @@ from pycozmo_ng.vision.charger_detector.charger_detector import (
     CHARGER_WIDTH_MM,
     ChargerDetector,
 )
-from pycozmo_ng.vision.charger_detector.charger_template import (
-    TEMPLATE_CROP_FRACTION,
-    load_charger_template,
-)
+from pycozmo_ng.vision.charger_detector.charger_template import load_charger_template
 
 __all__ = [
     "CHARGER_ASPECT_RANGE",
     "CHARGER_HEIGHT_MM",
     "CHARGER_WIDTH_MM",
-    "TEMPLATE_CROP_FRACTION",
     "ChargerDetection",
     "ChargerDetector",
     "load_charger_template",

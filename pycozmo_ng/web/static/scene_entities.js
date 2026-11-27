@@ -38,6 +38,13 @@ const CUBE_COLORS = [0xff4444, 0x4444ff, 0x44cc44];
 // the viewer server from <static>/models/ - e.g. /models/cube.obj with the
 // per-cube /models/cubeN.mtl + /models/cubeN.jpg texture pair.
 const CUBE_MODEL_OBJ_URL = '/models/cube.obj';
+// model-local -> detector cube-canonical orientation (see loadCubeModel).
+const CUBE_MODEL_CORRECTION = new THREE.Matrix4().set(
+  0, -1, 0, 0,
+  0, 0, 1, 0,
+  -1, 0, 0, 0,
+  0, 0, 0, 1
+);
 // Carried cube (rides the forks): rendered locked to the robot pose.
 const CARRY_FWD_MM = 55;          // cube centre ahead of the robot origin
 const CARRY_H_MM = 114;           // forks up: MAX_LIFT_HEIGHT(92) + half cube
@@ -163,8 +170,18 @@ export function createSceneEntities(scene, options = {}) {
       const size = box.getSize(new THREE.Vector3());
       const maxDim = Math.max(size.x, size.y, size.z);
       if (maxDim > 0) mesh.scale.setScalar(cubeSize / maxDim);
+      // The OBJ authors face_0 on +X with the marker's up toward -Z, but the
+      // detector's cube-canonical frame is +X right, +Y up, +Z forward with
+      // face_0 at -Z. Pre-rotate the model so its local frame matches that
+      // canonical; the per-frame world rotation then lands the right face front.
+      mesh.quaternion.setFromRotationMatrix(CUBE_MODEL_CORRECTION);
       mesh.material = material;
       if (material.map) {
+        // The OBJ UVs are authored v-down (DirectX convention): v=0 is the top
+        // of the atlas. Three.js textures default to flipY=true (OpenGL, v=0 at
+        // bottom), which flips the atlas vertically so every face samples the
+        // wrong marker. Load it unflipped so the UVs land on the right regions.
+        material.map.flipY = false;
         material.map.colorSpace = THREE.SRGBColorSpace;
         material.map.needsUpdate = true;
       }
@@ -240,6 +257,11 @@ export function createSceneEntities(scene, options = {}) {
           new THREE.EdgesGeometry(modelMesh.geometry),
           new THREE.LineBasicMaterial({ color: 0xe3e8e6 })
         );
+        // modelMesh is scaled from centimetres to millimetres; the wire is built
+        // from the raw (centimetre) geometry, so it must take the same scale or
+        // it renders as a tiny cube inside the full-size model.
+        modelWire.scale.copy(modelMesh.scale);
+        modelWire.quaternion.copy(modelMesh.quaternion);
         group.add(modelWire);
         group.add(modelMesh);
         group.userData.fillMat = modelMat;
