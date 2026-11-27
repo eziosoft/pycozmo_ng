@@ -242,7 +242,6 @@ class Brain:
         self.frame_stage.configure(
             detection_pipeline=self.detection_pipeline,
             annotation_engine=self.annotation_engine,
-            distance_rings=self.distance_rings,
             event_dispatcher=self.event_dispatcher,
             face_identity=self.face_identity,
             floor_pipeline=self.floor_pipeline,

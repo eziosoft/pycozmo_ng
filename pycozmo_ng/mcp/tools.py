@@ -501,6 +501,17 @@ class Toolset:
         if frame is None:
             return {"ok": True, "frame": None}
 
+        # Ground-distance rings are drawn here, on demand, not on every
+        # processed frame: they are an LLM-facing distance cue, so we only pay
+        # for them when an annotated frame is actually requested. Drawn on a
+        # copy so the cached annotated frame (shared with the MJPEG stream)
+        # stays ring-free. (COZMO-75)
+        if annotated:
+            rings = self._cozmo.vision.distance_rings
+            if rings is not None and rings.radii_mm:
+                frame = frame.copy()
+                rings.draw(frame, math.radians(self._cozmo.sensors.head_angle))
+
         # Downscale when max_width is set (preserve aspect ratio).
         img = frame
         if max_width > 0 and frame.width > max_width:

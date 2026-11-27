@@ -31,7 +31,6 @@ from pycozmo_ng.util import robot
 from pycozmo_ng.vision.annotation import AnnotationEngine
 from pycozmo_ng.vision.cube_detector.detection_pipeline import DetectionPipeline
 from pycozmo_ng.vision.cube_motion_gate import CubeMotionGate
-from pycozmo_ng.vision.distance_rings import DistanceRings
 from pycozmo_ng.vision.events import DetectionEventDispatcher
 from pycozmo_ng.vision.face_identity import FaceIdentity
 from pycozmo_ng.vision.frame_publisher import FramePublisher
@@ -67,7 +66,6 @@ class FrameStage:
         # Per-session vision components — None until configure()
         self.detection_pipeline: DetectionPipeline | None = None
         self.annotation_engine: AnnotationEngine | None = None
-        self.distance_rings: DistanceRings | None = None
         self.event_dispatcher: DetectionEventDispatcher | None = None
         self.floor_pipeline: FloorPipeline | None = None
         # Rolling-shutter corrector (fed by imageGyro packets) — None until
@@ -96,7 +94,6 @@ class FrameStage:
         *,
         detection_pipeline: DetectionPipeline,
         annotation_engine: AnnotationEngine,
-        distance_rings: DistanceRings | None = None,
         event_dispatcher: DetectionEventDispatcher,
         face_identity: FaceIdentity,
         floor_pipeline: FloorPipeline | None = None,
@@ -113,7 +110,6 @@ class FrameStage:
         """
         self.detection_pipeline = detection_pipeline
         self.annotation_engine = annotation_engine
-        self.distance_rings = distance_rings
         self.event_dispatcher = event_dispatcher
         self.face_identity = face_identity
         self.floor_pipeline = floor_pipeline
@@ -176,9 +172,12 @@ class FrameStage:
             # Convert to PIL for annotation (only one conversion needed)
             undistorted_image = Image.fromarray(cv2.cvtColor(img_bgr, cv2.COLOR_BGR2RGB))
 
-            # Ground distance rings first — detection overlays land on top
-            if self.distance_rings is not None:
-                self.distance_rings.draw(undistorted_image, head_angle_rad)
+            # Ground distance rings are NOT drawn here. They are an LLM-facing
+            # distance cue, so they are drawn on demand on a copy of the
+            # annotated frame when an MCP client asks for it
+            # (Toolset.get_frame(annotated=True)) — not on every processed
+            # frame, which is pure cost when nothing is reading the annotated
+            # image (COZMO-75).
 
             # Detect cubes — pass BGR numpy directly (avoids re-conversion)
             cube_detections = self.detection_pipeline.detect_cubes(img_bgr, head_angle_rad)

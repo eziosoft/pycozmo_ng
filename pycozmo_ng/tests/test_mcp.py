@@ -9,6 +9,7 @@ needed for the server test, which skips without it.
 """
 
 import json
+import math
 import time
 from unittest.mock import MagicMock, PropertyMock, patch
 
@@ -575,6 +576,38 @@ class TestGetFrameImageContent:
 
         assert toolset.get_frame()["frame"]["stale"] is True
         assert toolset.get_detections()["frame_stale"] is True
+
+    def test_annotated_frame_draws_distance_rings_on_demand(self, cozmo):
+        """Rings are drawn only for an annotated request, on a copy (COZMO-75).
+
+        The per-frame pipeline no longer draws them; get_frame(annotated=True)
+        draws them on a copy so the cached annotated frame stays ring-free, and
+        get_frame(annotated=False) never touches them.
+        """
+        from PIL import Image as PILImage
+
+        base = PILImage.new("RGB", (64, 48), (10, 20, 30))
+        frame_state = cozmo._brain.frame_state
+        frame_state.latest_annotated_frame = base
+        frame_state.latest_raw_frame = base
+
+        calls = []
+        rings = MagicMock()
+        rings.radii_mm = (250.0, 500.0)
+        rings.draw.side_effect = lambda img, angle: calls.append((img, angle))
+        cozmo._brain.distance_rings = rings
+        toolset = Toolset(cozmo)
+
+        # Raw request: rings untouched.
+        toolset.get_frame(annotated=False)
+        assert calls == []
+
+        # Annotated request: drawn once, on a copy (not the cached frame).
+        toolset.get_frame(annotated=True)
+        assert len(calls) == 1
+        drawn_img, angle = calls[0]
+        assert drawn_img is not base
+        assert angle == pytest.approx(math.radians(cozmo.sensors.head_angle))
 
     def test_stale_frame_is_called_out_in_the_text_block(self, cozmo):
         pytest.importorskip("mcp")
