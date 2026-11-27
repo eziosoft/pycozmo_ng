@@ -405,6 +405,11 @@ class Connection(Thread, event.Dispatcher):
     RUN_INTERVAL = 0.01
     PING_INTERVAL = 0.5
     STATS_INTERVAL = 60.0
+    #: How often to resend the RESET datagram while waiting for the robot to
+    #: answer the handshake. The Cozmo AP is lossy and a robot waking from idle
+    #: can drop the first RESET, so a single send (the old behaviour) left
+    #: ``wait_for_robot`` to time out with the link never established. (COZMO-76)
+    RESET_INTERVAL = 0.25
 
     def __init__(
         self,
@@ -442,6 +447,7 @@ class Connection(Thread, event.Dispatcher):
         self.send_last = 0.0
         self.ping_last = 0.0
         self.stats_last = 0.0
+        self.reset_last = 0.0
         self.ping_counter = 0
 
     def start(self) -> None:
@@ -484,6 +490,13 @@ class Connection(Thread, event.Dispatcher):
                 if now - self.stats_last > self.STATS_INTERVAL:
                     self.log_stats()
                     self.stats_last = now
+            elif not self.server and self.state == self.CONNECTING:
+                # Keep nudging the robot with RESET until it answers — a single
+                # datagram is easily lost on the Cozmo AP. (COZMO-76)
+                now = time.perf_counter()
+                if now - self.reset_last > self.RESET_INTERVAL:
+                    self._send_reset()
+                    self.reset_last = now
 
             if evt:
                 try:
@@ -500,6 +513,11 @@ class Connection(Thread, event.Dispatcher):
 
         self.send_thread.reset()
 
+        self._send_reset()
+        self.reset_last = time.perf_counter()
+
+    def _send_reset(self) -> None:
+        """Send a single RESET datagram to the robot (idempotent, lossy-safe)."""
         frame = Frame(protocol_declaration.FrameType.RESET, 0, 0, OOB_SEQ, [])
         raw_frame = frame.to_bytes()
         try:

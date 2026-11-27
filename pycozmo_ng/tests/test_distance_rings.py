@@ -116,6 +116,31 @@ class TestGroundDistanceMap:
 
         assert tilted[HEIGHT - 1, int(CX)] != level[HEIGHT - 1, int(CX)]
 
+    def test_map_is_reused_for_a_still_head(self):
+        """A repeated call at the same angle returns the cached array (no recompute)."""
+        rings = make_rings()
+        first = rings._ground_distance_map((WIDTH, HEIGHT), head_angle_rad=0.1)
+        second = rings._ground_distance_map((WIDTH, HEIGHT), head_angle_rad=0.1)
+
+        assert first is second  # same object — served from cache
+
+    def test_map_recomputes_when_the_head_moves(self):
+        """A head-angle change past the quantisation step yields a fresh map."""
+        rings = make_rings()
+        first = rings._ground_distance_map((WIDTH, HEIGHT), head_angle_rad=0.1)
+        moved = rings._ground_distance_map((WIDTH, HEIGHT), head_angle_rad=0.5)
+
+        assert moved is not first
+        assert not np.array_equal(np.nan_to_num(first, nan=-1.0), np.nan_to_num(moved, nan=-1.0))
+
+    def test_tiny_head_move_within_step_reuses_the_map(self):
+        """A sub-step head change reuses the cache (below the visible threshold)."""
+        rings = make_rings()
+        first = rings._ground_distance_map((WIDTH, HEIGHT), head_angle_rad=0.1)
+        nudged = rings._ground_distance_map((WIDTH, HEIGHT), head_angle_rad=0.1 + 0.001)
+
+        assert nudged is first
+
 
 class TestDrawing:
     def test_default_configuration_is_two_orange_zones(self):

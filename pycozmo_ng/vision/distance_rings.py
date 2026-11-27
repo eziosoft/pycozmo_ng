@@ -55,6 +55,12 @@ _LABEL_INSET_PX = 4.0
 #: Pixel width of the centre line marking straight ahead.
 _CENTER_LINE_WIDTH_PX = 2
 
+#: Head-angle change (rad) that triggers a ground-distance-map recompute. The
+#: map is cached between frames; a still head (the common case) reuses it, and a
+#: moving head only recomputes once it has turned by this much (~0.6 deg) — well
+#: below what the eye can see in the zone boundaries.
+_DIST_CACHE_ANGLE_STEP = 0.011
+
 
 class DistanceRings:
     """Draws translucent ground-distance zones on a camera frame.
@@ -85,6 +91,14 @@ class DistanceRings:
         self._colors = colors
         self._alphas = tuple(min(255, max(0, int(a))) for a in alphas)
         self.samples = max(8, int(samples))
+
+        # The per-pixel ground-distance map depends only on the head angle and
+        # frame size, and the head is still most of the time — so cache the last
+        # one and reuse it until the head moves by more than the quantisation
+        # step. Recomputing it every frame was the single biggest per-frame cost
+        # (~5 ms of the ~8 ms the rings took).
+        self._dist_cache_key: tuple[int, int, int] | None = None
+        self._dist_cache: np.ndarray | None = None
 
         # Cached intrinsics
         self._cx = float(self._K[0, 2])
@@ -132,8 +146,16 @@ class DistanceRings:
         (head-tilt rotation) → ground-plane hit (body Z = 0) → distance from
         the body-frame ground origin.  Rays at or above the horizon have no
         ground hit and stay NaN, which keeps them outside every zone.
+
+        Cached on ``(width, height, quantised head angle)``: the map only
+        changes when the head moves, so a still head reuses the previous map
+        instead of re-inverting the camera model for every pixel every frame.
         """
         width, height = size
+        key = (width, height, round(head_angle_rad / _DIST_CACHE_ANGLE_STEP))
+        if self._dist_cache is not None and self._dist_cache_key == key:
+            return self._dist_cache
+
         u = np.arange(width, dtype=np.float64)
         v = np.arange(height, dtype=np.float64)
         uu, vv = np.meshgrid(u, v)
@@ -149,7 +171,11 @@ class DistanceRings:
             t = np.where(dz < 0.0, CAMERA_TO_BODY_OFFSET[2] / -dz, np.nan)
         gx = CAMERA_TO_BODY_OFFSET[0] + t * body[..., 0]
         gy = CAMERA_TO_BODY_OFFSET[1] + t * body[..., 1]
-        return np.hypot(gx, gy)
+        distance = np.hypot(gx, gy)
+
+        self._dist_cache_key = key
+        self._dist_cache = distance
+        return distance
 
     # ------------------------------------------------------------------
     # Drawing
