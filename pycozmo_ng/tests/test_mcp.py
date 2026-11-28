@@ -125,6 +125,22 @@ class TestJobRegistry:
         assert listed[0]["job_id"] == second
         assert {entry["name"] for entry in listed} == {"a", "b"}
 
+    def test_finished_jobs_are_pruned_to_cap(self):
+        # A long session creates one job per motion; the registry must not grow
+        # without bound. Finished jobs beyond the cap are dropped oldest-first;
+        # running jobs are always kept. (COZMO-82)
+        reg = JobRegistry(max_jobs=3)
+        ids = []
+        for _ in range(6):
+            jid = reg.submit("t", lambda: None)
+            reg.wait(jid, 5.0)  # finish before the next submit triggers the prune
+            ids.append(jid)
+        listed = reg.list()
+        assert len(listed) == 3
+        retained = {entry["job_id"] for entry in listed}
+        assert ids[-1] in retained  # newest kept
+        assert ids[0] not in retained  # oldest pruned
+
 
 class TestReads:
     def test_get_robot_state_shape(self, toolset):
@@ -148,6 +164,25 @@ class TestReads:
         assert sensors["connected"] is False
         assert sensors["sensors"]["battery_voltage"] == 0.0
         json.dumps(sensors)
+
+    def test_get_cubes_reports_connection_and_presence(self, toolset, cozmo):
+        # No cubes connected or seen yet: three entries, all unknown. (COZMO-88)
+        result = toolset.get_cubes()
+        assert result["ok"] is True
+        assert [c["cube_id"] for c in result["cubes"]] == [1, 2, 3]
+        assert all(c["connected"] is False for c in result["cubes"])
+        assert all(c["position_known"] is False for c in result["cubes"])
+        assert all(c["age_s"] is None for c in result["cubes"])
+
+        # Seed one cube in the world map: it reads position_known with an age.
+        wm = cozmo._brain.world_map
+        wm.update_robot_pose([0.0, 0.0, 0.0], 0.0, origin_id=1, record_path=False)
+        wm.update_cube_measurement(0, [100.0, 0.0, 200.0], np.eye(3), 0.9, 0.0)
+        by_id = {c["cube_id"]: c for c in toolset.get_cubes()["cubes"]}
+        assert by_id[1]["position_known"] is True
+        assert by_id[1]["age_s"] is not None
+        assert by_id[2]["position_known"] is False
+        json.dumps(result)
 
     def test_get_world_map_remaps_cube_ids(self, toolset, cozmo):
         wm = cozmo._brain.world_map
@@ -455,10 +490,67 @@ class TestJobTools:
         assert result["finished"] is True
         assert result["job"]["result"] == 42
 
+    def test_cancel_job_unknown_id(self, toolset):
+        result = toolset.cancel_job("missing")
+        assert result["ok"] is False
+
+    def test_cancel_job_flags_running_job(self, toolset):
+        # cancel_job targets one job (unlike stop, which cancels everything and
+        # stops the motors). A non-navigate job is only flagged. (COZMO-85)
+        import threading
+
+        started = threading.Event()
+        release = threading.Event()
+
+        def fn():
+            started.set()
+            release.wait(5.0)
+            return "done"
+
+        job_id = toolset.jobs.submit("move_by", fn)
+        assert started.wait(5.0)
+        result = toolset.cancel_job(job_id)
+        assert result["ok"] is True
+        assert result["was_running"] is True
+        assert toolset.jobs.get(job_id)["cancelled"] is True
+        release.set()
+        toolset.jobs.wait(job_id, 5.0)
+
+
+class TestBearerAuth:
+    def test_requires_token_when_configured(self):
+        # The opt-in auth wraps the MCP app: no/wrong Bearer header -> 401,
+        # correct one -> passes through to the app. (COZMO-84)
+        import asyncio
+
+        from pycozmo_ng.mcp.server import _BearerAuthMiddleware
+
+        async def app(scope, receive, send):
+            await send({"type": "http.response.start", "status": 200, "headers": []})
+            await send({"type": "http.response.body", "body": b"ok"})
+
+        mw = _BearerAuthMiddleware(app, "secret")
+
+        async def call(headers):
+            sent = []
+
+            async def send(msg):
+                sent.append(msg)
+
+            async def receive():
+                return {"type": "http.request"}
+
+            await mw({"type": "http", "headers": headers}, receive, send)
+            return sent
+
+        assert asyncio.run(call([]))[0]["status"] == 401
+        assert asyncio.run(call([(b"authorization", b"Bearer nope")]))[0]["status"] == 401
+        assert asyncio.run(call([(b"authorization", b"Bearer secret")]))[0]["status"] == 200
+
 
 class TestServer:
     def test_registration_and_lifecycle(self, cozmo):
-        pytest.importorskip("mcp")
+        pytest.importorskip("mcp.server.mcpserver")
         from pycozmo_ng.mcp.server import McPServer
 
         server = McPServer(cozmo, port=18791)
@@ -507,7 +599,7 @@ class TestGetFrameImageContent:
         return sdk
 
     def test_frame_returns_image_content_plus_summary(self, cozmo):
-        pytest.importorskip("mcp")
+        pytest.importorskip("mcp.server.mcpserver")
         import asyncio
         import base64
         import io
@@ -530,7 +622,7 @@ class TestGetFrameImageContent:
         assert "timestamp" in texts[0].text
 
     def test_no_frame_returns_text_snapshot(self, cozmo):
-        pytest.importorskip("mcp")
+        pytest.importorskip("mcp.server.mcpserver")
         import asyncio
 
         from mcp_types import ImageContent, TextContent
@@ -610,7 +702,7 @@ class TestGetFrameImageContent:
         assert angle == pytest.approx(math.radians(cozmo.sensors.head_angle))
 
     def test_stale_frame_is_called_out_in_the_text_block(self, cozmo):
-        pytest.importorskip("mcp")
+        pytest.importorskip("mcp.server.mcpserver")
         import asyncio
         import time
 
@@ -645,7 +737,7 @@ class TestGetOccupancyMapImageContent:
         return occ
 
     def test_map_returns_image_content_plus_ascii(self, cozmo):
-        pytest.importorskip("mcp")
+        pytest.importorskip("mcp.server.mcpserver")
         import asyncio
         import base64
         import io
@@ -668,7 +760,7 @@ class TestGetOccupancyMapImageContent:
         assert "????" in text  # ...and the grid itself is drawn
 
     def test_disabled_map_stays_a_plain_dict(self, cozmo):
-        pytest.importorskip("mcp")
+        pytest.importorskip("mcp.server.mcpserver")
         import asyncio
 
         from mcp_types import ImageContent

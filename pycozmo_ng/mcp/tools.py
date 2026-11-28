@@ -468,6 +468,34 @@ class Toolset:
             "detections": out,
         }
 
+    def get_cubes(self) -> dict[str, Any]:
+        """Per-cube status for cube IDs 1-3: BLE connection, world-map presence, and last-seen age.
+
+        Read-only. ``connected`` is the BLE link (distinct from the world map
+        seeing the cube); ``position_known``/``age_s`` come from the fused
+        world map — a cube whose accelerometer reported motion reads
+        ``position_known: false`` until the camera re-sights it. Use this to
+        decide whether a cube is reachable before ``approach_cube``.
+        """
+        cozmo = self._cozmo
+        connected = cozmo.cubes.connected
+        now = time.monotonic()
+        cubes: list[dict[str, Any]] = []
+        for cube_id in (1, 2, 3):
+            state = cozmo.world_map.get_cube(cube_id)
+            age_s: float | None = None
+            if state is not None:
+                age_s = round(max(0.0, now - state.updated_at), 2)
+            cubes.append(
+                {
+                    "cube_id": cube_id,
+                    "connected": cube_id in connected,
+                    "position_known": state is not None,
+                    "age_s": age_s,
+                }
+            )
+        return {"ok": True, "cubes": cubes}
+
     def get_frame(
         self,
         annotated: bool = False,
@@ -555,7 +583,7 @@ class Toolset:
                 cy = det.y + det.height // 2
                 dist_str = f"{det.distance:.1f}m" if det.distance else "unknown"
                 cube_lines.append(
-                    f"  Cube {det.cube_index + 1} at pixel ({cx}, {cy}), "
+                    f"  Cube {to_cube_id(int(det.cube_index))} at pixel ({cx}, {cy}), "
                     f"confidence {det.confidence:.2f}, distance {dist_str}"
                 )
             parts.append(f"{len(cubes)} cube(s) detected:")
@@ -984,6 +1012,25 @@ class Toolset:
     def list_jobs(self) -> dict[str, Any]:
         """List all background jobs (newest first) with status, result, and error."""
         return {"ok": True, "jobs": self.jobs.list()}
+
+    def cancel_job(self, job_id: str) -> dict[str, Any]:
+        """Cancel one background job by id.
+
+        Unlike ``stop`` (which stops the motors and cancels *every* job),
+        this targets a single job: it is flagged cancelled so ``wait_for_job``
+        stops waiting, and a running ``navigate_to`` is also cancelled at the
+        navigator so the robot actually stops. Approach/stack/dock visits are
+        bounded by the visit timeout and are only flagged here — use ``stop``
+        to halt those immediately.
+        """
+        entry = self.jobs.get(job_id)
+        if entry is None:
+            return self._refusal(f"Unknown job_id {job_id!r}")
+        was_running = entry["status"] == "running"
+        self.jobs.cancel(job_id)
+        if was_running and entry["name"] == "navigate_to":
+            self._cozmo.navigator.cancel_navigation()
+        return {"ok": True, "job_id": job_id, "was_running": was_running}
 
     # ------------------------------------------------------------------
     # Utilities

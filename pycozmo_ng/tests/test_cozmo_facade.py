@@ -304,6 +304,59 @@ class TestWebViewerFacade:
         cozmo.web_viewer.stop()
 
 
+class TestConnectionGuards:
+    """Every convenience action must fail with a clear RuntimeError before connect."""
+
+    @pytest.mark.parametrize(
+        "call",
+        [
+            lambda c: c.set_head_angle(10.0),
+            lambda c: c.set_lift_height(50.0),
+            lambda c: c.drive_wheels(10.0, 10.0),
+            lambda c: c.stop_all_motors(),
+            lambda c: c.say("hi"),
+            lambda c: c.set_origin(),
+            lambda c: c.enable_camera(),
+        ],
+    )
+    def test_methods_refuse_before_connect(self, cozmo, call):
+        with pytest.raises(RuntimeError):
+            call(cozmo)
+
+
+class TestTeardown:
+    """disconnect()/run() must tear down every optional subsystem (COZMO-79)."""
+
+    def test_teardown_stops_all_subsystems(self, cozmo):
+        brain = cozmo._brain
+        brain.cube_indicator = MagicMock()
+        brain.cubes = MagicMock()
+        brain.stop_remote_control = MagicMock()
+        brain.stop_web_viewer = MagicMock()
+        cozmo._cli = MagicMock()
+        cozmo._mcp = MagicMock()
+
+        cozmo._teardown_subsystems()
+
+        brain.cube_indicator.stop.assert_called_once()
+        brain.cubes.stop_keepalive.assert_called_once()
+        brain.cubes.disconnect_all_cubes.assert_called_once_with(cozmo._cli)
+        brain.stop_remote_control.assert_called_once()
+        brain.stop_web_viewer.assert_called_once()
+        cozmo._mcp.stop.assert_called_once()
+
+    def test_disconnect_runs_teardown_then_disconnects(self, cozmo):
+        cozmo._connected = True
+        cozmo._cli = MagicMock()
+        cozmo._teardown_subsystems = MagicMock()
+
+        cozmo.disconnect()
+
+        cozmo._teardown_subsystems.assert_called_once()
+        cozmo._cli.disconnect.assert_called_once()
+        assert cozmo.is_connected is False
+
+
 class TestDocumentedExamplesStayTrue:
     """Guard against docstring drift: the examples must call real API."""
 

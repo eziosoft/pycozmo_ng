@@ -23,8 +23,13 @@ from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
+    import numpy as np
+    from PIL import Image
     from typing_extensions import Self
 
+    from pycozmo_ng.vision.annotation import AnnotationEngine
+    from pycozmo_ng.vision.calibration.camera_calibration import CameraCalibration
+    from pycozmo_ng.vision.cube_detector.detection_pipeline import CubeDetection
     from pycozmo_ng.vision.occupancy_map import OccupancyMap
 
 import pycozmo_ng
@@ -74,7 +79,7 @@ class VisionAPI:
         brain.camera.disable()
 
     @property
-    def annotation(self):
+    def annotation(self) -> AnnotationEngine | None:
         """Access the annotation engine for configuring display options."""
         return self._brain.annotation_engine
 
@@ -84,7 +89,7 @@ class VisionAPI:
         return self._brain.distance_rings
 
     @property
-    def latest_frame(self):
+    def latest_frame(self) -> Image.Image | None:
         """Get the latest raw camera frame."""
         return self._brain.frame_state.latest_raw_frame
 
@@ -106,12 +111,12 @@ class VisionAPI:
         return max(0.0, time.time() - frame_state.last_frame_time)
 
     @property
-    def latest_annotated_frame(self):
+    def latest_annotated_frame(self) -> Image.Image | None:
         """Get the latest annotated camera frame."""
         return self._brain.frame_state.latest_annotated_frame
 
     @property
-    def latest_detections(self):
+    def latest_detections(self) -> list[CubeDetection]:
         """Get the latest cube detections."""
         with self._brain.frame_state.detections_lock:
             return list(self._brain.frame_state.latest_detections)
@@ -134,7 +139,7 @@ class VisionAPI:
         return floor_pipeline.occupancy_map
 
     @property
-    def camera_calibration(self):
+    def camera_calibration(self) -> CameraCalibration | None:
         """Get the camera calibration (available after setup_vision)."""
         return self._brain.camera_calibration
 
@@ -415,7 +420,7 @@ class WorldMapAPI:
         self._world_map: WorldMap = brain.world_map
 
     @property
-    def robot_pose(self):
+    def robot_pose(self) -> tuple[np.ndarray, float]:
         """Get current robot pose (position, yaw)."""
         return self._world_map.get_robot_pose()
 
@@ -425,7 +430,7 @@ class WorldMapAPI:
         return {to_cube_id(cube_index): state for cube_index, state in self._world_map.get_cubes().items()}
 
     @property
-    def path(self):
+    def path(self) -> list[np.ndarray]:
         """Get the robot's path trail (world frame, mm)."""
         return self._world_map.get_path_points()
 
@@ -461,7 +466,7 @@ class SensorsAPI:
         return cli.battery_voltage if cli else 0.0
 
     @property
-    def imu(self):
+    def imu(self) -> dict[str, Any]:
         """Get IMU data (accel, gyro)."""
         cli = self._brain.cli
         if cli:
@@ -472,7 +477,7 @@ class SensorsAPI:
         return {"accel": (0, 0, 0), "gyro": (0, 0, 0)}
 
     @property
-    def cliff(self):
+    def cliff(self) -> int | None:
         """Get cliff sensor data."""
         cli = self._brain.cli
         return cli.cliff_data if cli else None
@@ -541,11 +546,11 @@ class WebViewerAPI:
         self._brain = brain
         self._web_viewer: WebViewerServer = brain.web_viewer
 
-    def start(self, port: int = 8765):
+    def start(self, port: int = 8765) -> None:
         """Start the web viewer server."""
         self._brain.start_web_viewer(port)
 
-    def stop(self):
+    def stop(self) -> None:
         """Stop the web viewer server."""
         self._brain.stop_web_viewer()
 
@@ -575,7 +580,7 @@ class McpAPI:
         self._cozmo = cozmo
         self._server: Any = None
 
-    def start(self, host: str = "0.0.0.0", port: int = 8767) -> None:
+    def start(self, host: str = "0.0.0.0", port: int = 8767, auth_token: str | None = None) -> None:
         """Start the MCP server (no-op when already running).
 
         Args:
@@ -583,6 +588,9 @@ class McpAPI:
                 surface can move the robot, so pass ``127.0.0.1`` to
                 keep it local to this machine).
             port: TCP port (default 8767).
+            auth_token: When set, require ``Authorization: Bearer <token>``
+                on every request (401 otherwise). Leave ``None`` for no
+                authentication (the default).
 
         Raises:
             RuntimeError: If the ``mcp`` package is not installed.
@@ -591,7 +599,7 @@ class McpAPI:
             return
         from pycozmo_ng.mcp.server import McPServer
 
-        self._server = McPServer(self._cozmo, host=host, port=port)
+        self._server = McPServer(self._cozmo, host=host, port=port, auth_token=auth_token)
         self._server.start()
 
     def stop(self) -> None:
@@ -722,11 +730,35 @@ class Cozmo:
         return self
 
     def disconnect(self):
-        """Disconnect from the robot."""
+        """Disconnect from the robot and tear down every subsystem.
+
+        Stops the cube worker (before disconnecting the client — packets after
+        a ``Disconnect`` are what the robot dislikes, see ``AGENTS.md``), the
+        remote control, the web viewer and the MCP server, then disconnects the
+        client. Idempotent, so ``run()`` and ``__exit__`` can both call it.
+        """
         if self._connected and self._cli:
+            self._teardown_subsystems()
             self._cli.disconnect()
             self._cli.stop()
             self._connected = False
+
+    def _teardown_subsystems(self) -> None:
+        """Stop every optional subsystem this instance may have started.
+
+        Idempotent: each step is a no-op when the subsystem was never started
+        or is already stopped. The cube worker is stopped *before* the client
+        disconnects, so this runs before ``cli.disconnect()``. (COZMO-79)
+        """
+        brain = self._brain
+        brain.cube_indicator.stop()
+        brain.cubes.stop_keepalive()
+        if self._cli is not None:
+            brain.cubes.disconnect_all_cubes(self._cli)
+        brain.stop_remote_control()
+        brain.stop_web_viewer()
+        if self._mcp is not None:
+            self._mcp.stop()
 
     def __enter__(self) -> Self:
         """Context manager entry - connects and returns self."""
@@ -746,6 +778,16 @@ class Cozmo:
     def is_connected(self) -> bool:
         return self._connected
 
+    def _require_connection(self) -> None:
+        """Raise a clear error when a robot action is attempted while disconnected.
+
+        Mirrors ``CubesAPI._require_connection`` so the whole facade fails the
+        same way — a ``RuntimeError`` that says to connect — instead of an
+        ``AttributeError`` on ``self._cli`` being ``None``. (COZMO-78)
+        """
+        if self._cli is None or not self.is_connected:
+            raise RuntimeError("Not connected - call Cozmo.connect() first")
+
     # ------------------------------------------------------------------
     # Camera control (convenience methods)
     # ------------------------------------------------------------------
@@ -756,23 +798,47 @@ class Cozmo:
         Args:
             resolution: ImageResolution enum or name (default: QVGA)
             **kwargs: Camera settings overrides (gain, exposure_ms, ...)
+
+        Raises:
+            RuntimeError: If not connected to the robot.
         """
+        self._require_connection()
         self._brain.camera.enable(resolution, **kwargs)
 
     def set_head_angle(self, angle_deg: float, **kwargs):
-        """Set head angle in degrees."""
+        """Set head angle in degrees.
+
+        Raises:
+            RuntimeError: If not connected to the robot.
+        """
+        self._require_connection()
         self._cli.set_head_angle(pycozmo_ng.util.Angle(degrees=angle_deg).radians, **kwargs)
 
     def set_lift_height(self, height_mm: float, **kwargs):
-        """Set lift height in mm."""
+        """Set lift height in mm.
+
+        Raises:
+            RuntimeError: If not connected to the robot.
+        """
+        self._require_connection()
         self._cli.set_lift_height(height_mm, **kwargs)
 
     def drive_wheels(self, left_mmps: float, right_mmps: float, **kwargs):
-        """Drive wheels at specified speeds (mm/s)."""
+        """Drive wheels at specified speeds (mm/s).
+
+        Raises:
+            RuntimeError: If not connected to the robot.
+        """
+        self._require_connection()
         self._cli.drive_wheels(left_mmps, right_mmps, **kwargs)
 
     def stop_all_motors(self):
-        """Stop all motors."""
+        """Stop all motors.
+
+        Raises:
+            RuntimeError: If not connected to the robot.
+        """
+        self._require_connection()
         self._cli.stop_all_motors()
 
     def say(self, text: str) -> None:
@@ -783,7 +849,11 @@ class Cozmo:
 
         Args:
             text: The text to speak.
+
+        Raises:
+            RuntimeError: If not connected to the robot.
         """
+        self._require_connection()
         self._cli.say(text)
 
     # ------------------------------------------------------------------
@@ -941,7 +1011,12 @@ class Cozmo:
     # ------------------------------------------------------------------
 
     def set_origin(self) -> None:
-        """Set the localization origin to the current robot position."""
+        """Set the localization origin to the current robot position.
+
+        Raises:
+            RuntimeError: If not connected to the robot.
+        """
+        self._require_connection()
         self._cli.conn.send(protocol_encoder.SetOrigin())
         logger.info("Origin set to current position")
 
@@ -952,7 +1027,4 @@ class Cozmo:
     def run(self) -> None:
         """Run the headless main loop. Blocks until disconnected or interrupted."""
         self._brain.run(self._cli)
-        self._brain.cube_indicator.stop()
-        self._brain.cubes.stop_keepalive()
-        if self._cli is not None:
-            self._brain.cubes.disconnect_all_cubes(self._cli)
+        self._teardown_subsystems()

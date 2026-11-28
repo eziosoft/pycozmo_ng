@@ -104,10 +104,16 @@ class TestWorldMapFusion:
         wm = WorldMap()
         wm.update_robot_pose([0.0, 0.0, 0.0], 0.0, origin_id=1, record_path=True)
         wm.update_cube_measurement(0, [0.0, 0.0, 200.0], np.eye(3), 0.9, 0.0)
+        # A face and an A* path are in the old frame too — a re-anchor must drop
+        # them along with the cubes (COZMO-81).
+        wm.update_face_measurement(1, [0.0, 0.0, 300.0], 0.9, 0.0)
+        wm.set_astar_path([[0.0, 0.0], [100.0, 0.0]])
         wm.update_robot_pose([5.0, 6.0, 0.0], 0.0, origin_id=2, record_path=True)
         # Stale cubes are dropped; the stale trail is wiped (only the new
         # origin's current point remains).
         assert wm.get_cubes() == {}
+        assert wm.get_faces() == {}
+        assert wm.get_astar_path() == []
         assert len(wm.get_path_points()) == 1
         np.testing.assert_allclose(wm.get_path_points()[0], [5.0, 6.0, 0.0])
 

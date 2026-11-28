@@ -2,10 +2,11 @@
 World map — the single source of truth for Cozmo's world.
 
 Holds Cozmo's pose, the light-cube poses, and the driven path, all in **world
-frame** (Anki: X right, Y forward, Z up, mm). Receives raw inputs each tick —
-the robot's fused pose from ``cli.pose`` and cube measurements from the vision
-tracker (camera frame) — transforms them into world frame, and fuses repeated
-cube measurements there so a stationary cube stays put while Cozmo drives.
+frame** (Anki: X forward, Y left, Z up, mm — see ``CONTEXT.md``). Receives raw
+inputs each tick — the robot's fused pose from ``cli.pose`` and cube measurements
+from the vision tracker (camera frame) — transforms them into world frame, and
+fuses repeated cube measurements there so a stationary cube stays put while
+Cozmo drives.
 
 FACE INDEX MAPPING
 -------------------
@@ -335,6 +336,12 @@ class WorldMap:
                 self._cubes.clear()
                 self._charger = None
                 self._aruco.clear()
+                # Faces and the A* overlay are in the *old* frame too — a
+                # re-anchor (pick-up / put-down) must drop them as well, or
+                # they render at stale world positions until overwritten.
+                # (reset_map clears everything; keep this branch consistent.)
+                self._faces.clear()
+                self._astar_path = []
                 self._path_points.clear()
             self._robot_origin_id = origin_id
             self._robot_position = pos

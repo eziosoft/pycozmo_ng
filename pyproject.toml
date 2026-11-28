@@ -29,6 +29,11 @@ mcp = [
     "mcp>=2.0",
 ]
 
+[project.urls]
+Homepage = "https://github.com/eziosoft/PyCozmo"
+Repository = "https://github.com/eziosoft/PyCozmo"
+Issues = "https://github.com/eziosoft/PyCozmo/issues"
+
 [tool.ruff]
 line-length = 120
 
@@ -37,6 +42,7 @@ include = ["pycozmo_ng*"]
 
 [tool.setuptools.package-data]
 pycozmo_ng = [
+    "py.typed",
     "animation/*.fbs",
     "vision/cube_detector/cube_faces/*.jpg",
     "vision/charger_detector/marker/*.png",

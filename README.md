@@ -195,18 +195,20 @@ pip install 'pycozmo-ng[mcp]'
 ```
 
 The endpoint binds all interfaces by default (port **8767**) so LLM hosts on the LAN can reach it; pass
-`cozmo.mcp.start(host="127.0.0.1")` to keep it on this machine. `demo.py` also serves it with `--mcp PORT`.
+`cozmo.mcp.start(host="127.0.0.1")` to keep it on this machine, or `cozmo.mcp.start(auth_token="…")` to require
+`Authorization: Bearer <token>` on every request (the endpoint can move a physical robot, so a shared secret is a
+reasonable safety net when bound to `0.0.0.0`). `demo.py` also serves it with `--mcp PORT`.
 
 **Tools** — reads return snapshots synchronously; motion returns a `job_id` immediately and runs in the background
 (poll `get_job` / `wait_for_job`):
 
 | Category       | Tools                                                                                            |
 | -------------- | ------------------------------------------------------------------------------------------------ |
-| Reads          | `get_robot_state`, `get_world_map`, `get_occupancy_map` (ASCII grid + PNG), `get_sensors`, `get_detections`, `get_frame` (JPEG image content) |
+| Reads          | `get_robot_state`, `get_world_map`, `get_occupancy_map` (ASCII grid + PNG), `get_sensors`, `get_detections`, `get_cubes` (per-cube connection/presence), `get_frame` (JPEG image content) |
 | Motion         | `navigate_to`, `move_by`, `turn_by`, `approach_cube`, `stack_cube`, `dock`, `dock_on_aruco`, `stop` |
 | Actuation      | `say`, `set_head_angle`, `set_lift_height`, `set_origin`                                          |
 | Configuration  | `camera_settings`, `camera_toggle`, `astar_toggle`                                                |
-| Jobs           | `get_job`, `wait_for_job`, `list_jobs`                                                            |
+| Jobs           | `get_job`, `wait_for_job`, `list_jobs`, `cancel_job`                                              |
 | Utilities      | `wait`                                                                                            |
 
 **Safety** — `SafetyLimits` (`pycozmo_ng/mcp/safety.py`) caps every LLM-initiated motion before it reaches the

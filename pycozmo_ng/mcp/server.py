@@ -51,6 +51,45 @@ INSTRUCTIONS = (
 )
 
 
+class _BearerAuthMiddleware:
+    """ASGI middleware: require ``Authorization: Bearer <token>`` when a token is set.
+
+    Guards only the MCP endpoint. A missing or wrong header gets a plain 401
+    and never reaches the MCP app. When no token is configured the server is
+    used unauthenticated, exactly as before — this is an opt-in safety net for
+    deployments that bind ``0.0.0.0`` (COZMO-84).
+    """
+
+    def __init__(self, app: Any, token: str):
+        self._app = app
+        self._expected = f"Bearer {token}"
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope.get("type") != "http":
+            await self._app(scope, receive, send)
+            return
+        header = ""
+        for key, value in scope.get("headers") or []:
+            if key.lower() == b"authorization":
+                header = value.decode("latin-1")
+                break
+        if header != self._expected:
+            body = b"Unauthorized\n"
+            await send(
+                {
+                    "type": "http.response.start",
+                    "status": 401,
+                    "headers": [
+                        (b"content-type", b"text/plain; charset=utf-8"),
+                        (b"content-length", str(len(body)).encode("latin-1")),
+                    ],
+                }
+            )
+            await send({"type": "http.response.body", "body": body})
+            return
+        await self._app(scope, receive, send)
+
+
 class McPServer:
     """One MCP endpoint bound to one :class:`~pycozmo_ng.mcp.tools.Toolset`.
 
@@ -68,9 +107,11 @@ class McPServer:
         host: str = "0.0.0.0",
         port: int = 8767,
         limits: SafetyLimits | None = None,
+        auth_token: str | None = None,
     ):
         self.host = host
         self.port = port
+        self.auth_token = auth_token or None
         self.toolset = Toolset(cozmo, limits=limits or SafetyLimits())
         self._mcp: Any = None
         self._server: Any = None  # uvicorn.Server
@@ -118,12 +159,14 @@ class McPServer:
             stateless_http=True,  # one request, one response — no session resumption to leak
             host=self.host,
         )
+        if self.auth_token is not None:
+            app = _BearerAuthMiddleware(app, self.auth_token)
         config = uvicorn.Config(app, host=self.host, port=self.port, log_level="warning")
         self._server = uvicorn.Server(config)
         self._mcp = mcp
         self._thread = threading.Thread(target=self._server.run, daemon=True, name="mcp-server")
         self._thread.start()
-        logger_mcp.info("MCP server listening on %s", self.url)
+        logger_mcp.info("MCP server listening on %s%s", self.url, " (bearer auth enabled)" if self.auth_token else "")
 
     def stop(self) -> None:
         """Stop serving and join the server thread (briefly)."""
@@ -154,6 +197,7 @@ class McPServer:
             "get_occupancy_map",
             "get_sensors",
             "get_detections",
+            "get_cubes",
             "get_frame",
             # Motion (job-returning)
             "navigate_to",
@@ -177,6 +221,7 @@ class McPServer:
             "get_job",
             "wait_for_job",
             "list_jobs",
+            "cancel_job",
             # Utilities
             "wait",
         )
@@ -186,6 +231,7 @@ class McPServer:
             "get_occupancy_map",
             "get_sensors",
             "get_detections",
+            "get_cubes",
             "get_frame",
             "get_job",
             "wait_for_job",

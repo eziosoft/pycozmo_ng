@@ -58,11 +58,19 @@ class Job:
 
 
 class JobRegistry:
-    """Thread-safe registry of background jobs."""
+    """Thread-safe registry of background jobs.
 
-    def __init__(self) -> None:
+    Retains at most ``max_jobs`` finished jobs; once that cap is exceeded the
+    oldest *finished* jobs are dropped (running jobs are always kept). A long
+    LLM-driven session creates one job per motion command, so without a cap the
+    registry would grow without bound. ``get_job`` still works for any retained
+    id; a pruned id reads as unknown.
+    """
+
+    def __init__(self, max_jobs: int = 200) -> None:
         self._lock = threading.Lock()
         self._jobs: dict[str, Job] = {}
+        self._max_jobs = max(1, int(max_jobs))
         self._finished = threading.Event()  # wakes waiters when any job finishes
         self._done_callback: Callable[[Job], None] | None = None
 
@@ -83,6 +91,7 @@ class JobRegistry:
         job = Job(id=uuid.uuid4().hex[:12], name=name)
         with self._lock:
             self._jobs[job.id] = job
+            self._prune_locked()
 
         def _run() -> None:
             try:
@@ -109,6 +118,22 @@ class JobRegistry:
         threading.Thread(target=_run, daemon=True, name=f"mcp-job-{name}").start()
         logger_mcp.debug("MCP job %s (%s) submitted", job.id, name)
         return job.id
+
+    def _prune_locked(self) -> None:
+        """Drop the oldest finished jobs once the cap is exceeded.
+
+        Caller must hold ``self._lock``. Running jobs are never pruned — only
+        ``done``/``error`` ones — so a slow job can always be polled to the end.
+        """
+        overflow = len(self._jobs) - self._max_jobs
+        if overflow <= 0:
+            return
+        finished = sorted(
+            (job for job in self._jobs.values() if job.status != "running"),
+            key=lambda j: j.created_at,
+        )
+        for job in finished[:overflow]:
+            self._jobs.pop(job.id, None)
 
     def get(self, job_id: str) -> dict[str, Any] | None:
         """Return the job's current snapshot, or ``None`` for an unknown id."""
