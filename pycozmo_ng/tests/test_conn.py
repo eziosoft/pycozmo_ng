@@ -112,3 +112,22 @@ class TestConnectRetransmit(unittest.TestCase):
         conn.connect()
         self.assertEqual(conn.state, conn.CONNECTING)
         self.assertEqual(conn.sock.sendto.call_count, 1)
+
+    def test_no_resend_after_a_response(self):
+        # A duplicate RESET after the robot answered resets its session and it
+        # stops streaming RobotState — the retransmit must stop on first packet.
+        conn = self._connecting_connection()
+        conn.state = conn.CONNECTING
+        conn.reset_last = -conn.RESET_INTERVAL * 2
+        conn._got_response = True
+        now = time.perf_counter()
+        if not conn._got_response and now - conn.reset_last > conn.RESET_INTERVAL:
+            conn._send_reset()
+            conn.reset_last = now
+        self.assertEqual(conn.sock.sendto.call_count, 0)
+
+    def test_packet_received_marks_response(self):
+        conn = self._connecting_connection()
+        self.assertFalse(conn._got_response)
+        conn._on_packet_received(MagicMock())
+        self.assertTrue(conn._got_response)

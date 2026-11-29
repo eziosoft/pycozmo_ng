@@ -448,6 +448,11 @@ class Connection(Thread, event.Dispatcher):
         self.ping_last = 0.0
         self.stats_last = 0.0
         self.reset_last = 0.0
+        # Set once any packet arrives from the robot: the link is proven up, so
+        # the CONNECTING retransmit must stop. A duplicate RESET landing after
+        # the robot already answered resets its session and it never streams
+        # RobotState (regression from the COZMO-76 retransmit).
+        self._got_response = False
         self.ping_counter = 0
 
     def start(self) -> None:
@@ -492,9 +497,11 @@ class Connection(Thread, event.Dispatcher):
                     self.stats_last = now
             elif not self.server and self.state == self.CONNECTING:
                 # Keep nudging the robot with RESET until it answers — a single
-                # datagram is easily lost on the Cozmo AP. (COZMO-76)
+                # datagram is easily lost on the Cozmo AP. (COZMO-76) Stop as
+                # soon as any packet arrives: the link is up, and a further RESET
+                # would reset the robot's session and stop the state stream.
                 now = time.perf_counter()
-                if now - self.reset_last > self.RESET_INTERVAL:
+                if not self._got_response and now - self.reset_last > self.RESET_INTERVAL:
                     self._send_reset()
                     self.reset_last = now
 
@@ -510,6 +517,7 @@ class Connection(Thread, event.Dispatcher):
 
         logger_protocol.debug("Connecting...")
         self.state = self.CONNECTING
+        self._got_response = False
 
         self.send_thread.reset()
 
@@ -550,6 +558,8 @@ class Connection(Thread, event.Dispatcher):
         self.ping_counter += 1
 
     def _on_packet_received(self, pkt):
+        # Any packet proves the link is up — stop the CONNECTING RESET retransmit.
+        self._got_response = True
         if not self.packet_type_filter.filter(pkt.type.value) and not self.packet_id_filter.filter(pkt.id):
             logger_protocol.debug("Got  %s", pkt)
         self.dispatch(pkt.__class__, self, pkt)
