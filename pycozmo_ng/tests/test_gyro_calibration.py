@@ -6,6 +6,7 @@ accumulate/reset/correct behaviour and the conservative NVRAM seed parsing.
 """
 
 import struct
+from types import SimpleNamespace
 
 import pytest
 
@@ -98,6 +99,8 @@ class _FakeClient:
         self.gyro = Vector3(0.0, 0.0, 0.0)
         self.accel = Vector3(0.0, 0.0, 9.8)
         self.robot_moving = False
+        self.pose_pitch = SimpleNamespace(radians=0.0)
+        self.pose = SimpleNamespace(rotation=SimpleNamespace(angle_z=SimpleNamespace(radians=0.0)))
 
     def add_handler(self, evt, f, one_shot=False):
         self.handlers.setdefault(evt, []).append(f)

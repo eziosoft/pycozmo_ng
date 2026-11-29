@@ -61,9 +61,8 @@ class Brain:
         # The handler is registered lazily in setup_sensors(), once per client.
         self.gyro_calibration = GyroCalibration()
         self._gyro_wired: object | None = None
-        # Attitude (roll/pitch/yaw) from gyro+accel (COZMO-93); fed by RobotState.
+        # Attitude (roll/pitch/yaw) from the robot pose (COZMO-93); fed by RobotState.
         self.attitude = AttitudeEstimator()
-        self._last_attitude_time: float | None = None
 
         # World map — the single source of truth. Owned here (the
         # composition root), not by the web adapter, and injected into
@@ -156,14 +155,14 @@ class Brain:
         self._gyro_wired = self.cli
 
     def _on_robot_state_sensors(self, cli) -> None:
-        """Update gyro bias + attitude from each RobotState (COZMO-91/93)."""
+        """Update gyro bias + attitude from each RobotState (COZMO-91/93).
+
+        Attitude comes from the pose (pose_pitch_rad / pose_angle_rad) — the
+        firmware-fused orientation the engine itself uses (Robot::GetPitchAngle),
+        not the raw accelerometer (which has a fixed mount offset).
+        """
         self.gyro_calibration.update(cli.gyro, robot_moving=bool(cli.robot_moving))
-        now = time.monotonic()
-        if self._last_attitude_time is not None:
-            dt = now - self._last_attitude_time
-            corrected = self.gyro_calibration.correct(cli.gyro)
-            self.attitude.update(cli.accel, corrected, dt)
-        self._last_attitude_time = now
+        self.attitude.update(cli.pose_pitch.radians, cli.pose.rotation.angle_z.radians)
         self.frame_state.body_roll_rad = self.attitude.roll
         self.frame_state.body_pitch_rad = self.attitude.pitch
 

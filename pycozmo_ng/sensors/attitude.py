@@ -1,91 +1,54 @@
-"""Attitude estimation — complementary filter over gyro + accelerometer (COZMO-93).
+"""Body attitude (roll, pitch, yaw) from the robot pose (COZMO-93).
 
-Cozmo's ``RobotState`` carries body-frame angular rate (gyro) and specific force
-(accel). Gyro integration gives a smooth short-term orientation but drifts;
-the accelerometer's gravity vector gives an absolute pitch/roll but is noisy and
-useless for yaw. A complementary filter blends them: trust the gyro for the
-fast term, correct pitch/roll toward gravity slowly.
+The engine does **not** derive attitude from the raw accelerometer:
+``Robot::GetPitchAngle`` (libcozmoEngine.so ``0xbd94cc``) just returns a stored
+``Radians`` that the firmware's localization fills from the fused pose. Cozmo's
+accelerometer has a fixed mount offset — a level robot reads gravity split
+across axes (observed live: ``accel ≈ (-4132, -89, 8718)`` at rest, i.e. ~25°
+off +Z) — so an accel-derived pitch is wrong by that offset.
 
-Body axes are Anki's: +X forward, +Y left, +Z up. At rest level the accelerometer
-reads ``+g`` on Z. Euler order is roll (about X) -> pitch (about Y) -> yaw (about Z).
+``RobotState`` carries the authoritative attitude: ``pose_pitch_rad`` (0 when
+upright, ±π on face/back) and ``pose_angle_rad`` (yaw). Roll is not reported;
+a two-wheel differential-drive robot doesn't roll, so it stays 0.
 
-This is the attitude the cube tracker needs (COZMO-90): today the camera->body
-transform only knows the head servo angle, so a body that pitches or rolls (ramp,
-bump, carried) skews every fused cube pose. The filter is source-agnostic —
-:meth:`AttitudeEstimator.update` takes any ``(accel, gyro, dt)`` — so it can be
-fed by ``RobotState`` (~10 Hz) now, or by a high-rate ``imuDataChunk`` stream
-once that wire layout is verified on the robot (COZMO-92, currently reverted).
+This holder is fed the pose each ``RobotState`` and exposes roll/pitch/yaw in
+radians (and degrees) for the HUD, the 3D viewer tilt, and cube tracking.
 """
 
 from __future__ import annotations
 
 import math
 
-from pycozmo_ng.util.util import Vector3
-
 __all__ = ["AttitudeEstimator"]
-
-#: Complementary weight on the gyro term (engine-style: trust gyro short-term).
-DEFAULT_ALPHA = 0.98
 
 
 class AttitudeEstimator:
-    """Complementary-filter attitude (roll, pitch, yaw) in radians.
+    """Body attitude (roll, pitch, yaw) in radians, from the robot pose.
 
     Args:
-        alpha: Gyro weight in ``[0, 1]``; ``1-alpha`` is the accelerometer
-            correction strength for roll/pitch. Higher = smoother, slower to
-            recover from a disturbance.
+        alpha: Smoothing in ``[0, 1]`` — ``0`` passes the pose through
+            (default; the pose is already smooth), higher eases toward it.
     """
 
-    def __init__(self, alpha: float = DEFAULT_ALPHA) -> None:
+    def __init__(self, alpha: float = 0.0) -> None:
         self._alpha = float(alpha)
         self._roll = 0.0
         self._pitch = 0.0
         self._yaw = 0.0
         self._initialised = False
 
-    # ------------------------------------------------------------------
-    # Update
-    # ------------------------------------------------------------------
-
-    def update(self, accel: Vector3, gyro: Vector3, dt: float) -> None:
-        """Fold one sample in. ``dt`` is the seconds since the previous sample.
-
-        The first call seeds roll/pitch from gravity (yaw stays 0); later calls
-        integrate the gyro and correct roll/pitch toward gravity.
-        """
-        if dt <= 0.0:
-            return
-
-        roll_accel, pitch_accel = self._accel_angles(accel)
-
+    def update(self, pitch_rad: float, yaw_rad: float, roll_rad: float = 0.0) -> None:
+        """Fold one pose sample in (pitch, yaw from ``RobotState``; roll 0)."""
         if not self._initialised:
-            self._roll = roll_accel
-            self._pitch = pitch_accel
-            self._yaw = 0.0
+            self._pitch = pitch_rad
+            self._yaw = yaw_rad
+            self._roll = roll_rad
             self._initialised = True
             return
-
-        # Body rates -> Euler-angle rates (standard aerospace chain).
-        sr, cr = math.sin(self._roll), math.cos(self._roll)
-        tp = math.tan(self._pitch)
-        roll_rate = gyro.x + (sr * tp) * gyro.y + (cr * tp) * gyro.z
-        pitch_rate = cr * gyro.y - sr * gyro.z
-        yaw_rate = (sr * gyro.y + cr * gyro.z) / max(0.1, abs(math.cos(self._pitch)))
-
         a = self._alpha
-        self._roll = a * (self._roll + roll_rate * dt) + (1.0 - a) * roll_accel
-        self._pitch = a * (self._pitch + pitch_rate * dt) + (1.0 - a) * pitch_accel
-        self._yaw += yaw_rate * dt
-
-    @staticmethod
-    def _accel_angles(accel: Vector3) -> tuple[float, float]:
-        """Roll/pitch from the gravity vector (level, +Z up, reads +g on Z)."""
-        ax, ay, az = accel.x, accel.y, accel.z
-        roll = math.atan2(ay, az)
-        pitch = math.atan2(-ax, math.hypot(ay, az))
-        return roll, pitch
+        self._pitch = a * self._pitch + (1.0 - a) * pitch_rad
+        self._yaw = a * self._yaw + (1.0 - a) * yaw_rad
+        self._roll = a * self._roll + (1.0 - a) * roll_rad
 
     def reset(self) -> None:
         """Forget the current attitude (re-seeds on the next update)."""
@@ -93,12 +56,8 @@ class AttitudeEstimator:
         self._initialised = False
 
     def set_yaw(self, yaw_rad: float) -> None:
-        """Override yaw (e.g. from the world-map pose, COZMO-90)."""
+        """Override yaw (e.g. from the world-map pose)."""
         self._yaw = float(yaw_rad)
-
-    # ------------------------------------------------------------------
-    # State
-    # ------------------------------------------------------------------
 
     @property
     def roll(self) -> float:
@@ -129,5 +88,5 @@ class AttitudeEstimator:
 
     @property
     def initialised(self) -> bool:
-        """Whether a first sample has seeded the filter."""
+        """Whether a first sample has been applied."""
         return self._initialised
