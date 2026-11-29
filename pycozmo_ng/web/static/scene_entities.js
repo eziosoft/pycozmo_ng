@@ -48,8 +48,8 @@ const CUBE_MODEL_CORRECTION = new THREE.Matrix4().set(
 // Carried cube (rides the forks): rendered locked to the robot pose.
 const CARRY_FWD_MM = 55;          // cube centre ahead of the robot origin
 const CARRY_H_MM = 114;           // forks up: MAX_LIFT_HEIGHT(92) + half cube
-const CARRY_CUBE_OPACITY = 0.85;  // carried cubes render more solid
-const CUBE_OPACITY = 0.45;
+const CARRY_CUBE_OPACITY = 1.0;  // cubes render solid (opaque)
+const CUBE_OPACITY = 1.0;
 // Cube geometry size (mm) comes from the per-cube "size" the state payload
 // carries (CUBE_SIZE_MM in state_builder.py) - the client does not mirror it.
 // Charger marker (COZMO-65): thin sticker on the dock; the fused payload
@@ -185,8 +185,8 @@ export function createSceneEntities(scene, options = {}) {
         material.map.colorSpace = THREE.SRGBColorSpace;
         material.map.needsUpdate = true;
       }
-      material.transparent = true;
-      material.opacity = CUBE_OPACITY;
+      material.transparent = false;
+      material.opacity = 1.0;
       return { mesh, material };
     })();
     promise.catch(() => {
@@ -203,16 +203,11 @@ export function createSceneEntities(scene, options = {}) {
     const color = CUBE_COLORS[idx] || 0x00ccaa;
 
     const geo = new THREE.BoxGeometry(size, size, size);
-    const wire = new THREE.LineSegments(
-      new THREE.EdgesGeometry(geo),
-      new THREE.LineBasicMaterial({ color: 0xe3e8e6 })
-    );
-    group.add(wire);
 
     const mat = new THREE.MeshLambertMaterial({
       color,
-      transparent: true,
-      opacity: CUBE_OPACITY,
+      transparent: false,
+      opacity: 1.0,
     });
     const mesh = new THREE.Mesh(geo, mat);
     group.add(mesh);
@@ -250,19 +245,7 @@ export function createSceneEntities(scene, options = {}) {
     loadCubeModel(id, size).then(
       ({ mesh: modelMesh, material: modelMat }) => {
         group.remove(mesh);
-        group.remove(wire);
         mesh.geometry.dispose();
-        wire.geometry.dispose();
-        const modelWire = new THREE.LineSegments(
-          new THREE.EdgesGeometry(modelMesh.geometry),
-          new THREE.LineBasicMaterial({ color: 0xe3e8e6 })
-        );
-        // modelMesh is scaled from centimetres to millimetres; the wire is built
-        // from the raw (centimetre) geometry, so it must take the same scale or
-        // it renders as a tiny cube inside the full-size model.
-        modelWire.scale.copy(modelMesh.scale);
-        modelWire.quaternion.copy(modelMesh.quaternion);
-        group.add(modelWire);
         group.add(modelMesh);
         group.userData.fillMat = modelMat;
       },
