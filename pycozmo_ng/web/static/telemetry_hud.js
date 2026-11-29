@@ -12,6 +12,7 @@ export function createTelemetryHud() {
   const batteryEl = document.getElementById('tel-battery');
   const speedEl = document.getElementById('tel-speed');
   const headEl = document.getElementById('tel-head');
+  const attitudeEl = document.getElementById('tel-attitude');
   const liftEl = document.getElementById('tel-lift');
   const carryEl = document.getElementById('tel-carry');
   const wheelLEl = document.getElementById('tel-wheel-l');
@@ -57,6 +58,11 @@ export function createTelemetryHud() {
 
     const head = t.head_angle;
     headEl.textContent = head != null ? `${head.toFixed(1)}\u00b0` : '--\u00b0';
+
+    const att = t.attitude;
+    attitudeEl.textContent = att
+      ? `R ${att.roll.toFixed(1)} P ${att.pitch.toFixed(1)} Y ${att.yaw.toFixed(1)}\u00b0`
+      : '--\u00b0';
 
     const lift = t.lift_height;
     liftEl.textContent = lift != null ? `${lift.toFixed(1)} mm` : '-- mm';

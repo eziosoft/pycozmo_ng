@@ -409,6 +409,12 @@ class Brain:
                 head_angle=round(c.head_angle.degrees, 1),
                 lift_height=round(c.lift_position.height.mm, 1),
                 cliff_data=c.cliff_data,
+                # Body attitude (COZMO-93) for the HUD + robot tilt.
+                attitude={
+                    "roll": round(self.attitude.roll_deg, 1),
+                    "pitch": round(self.attitude.pitch_deg, 1),
+                    "yaw": round(self.attitude.yaw_deg, 1),
+                },
                 # Carry status for the HUD — evaluated on demand at push
                 # time (see cubes/carry_state.py).
                 carry=self.carry.state.value,

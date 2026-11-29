@@ -44,8 +44,14 @@ export function createRobotView(scene) {
     return group;
   }
   const robot = createRobot();
+  // Yaw (Y) then pitch (X) then roll (Z): body attitude tilts the box while
+  // heading stays the world yaw. Body +X fwd / +Y left / +Z up map to the
+  // robot-local +Z fwd / +X left / +Y up, so pitch→rotation.x, roll→rotation.z.
+  robot.rotation.order = 'YXZ';
   robot.userData = {
     heading: 0, targetHeading: 0,
+    pitch: 0, targetPitch: 0,
+    roll: 0, targetRoll: 0,
     pos: new THREE.Vector3(0, 40, 0),
     targetPos: new THREE.Vector3(0, 40, 0),
   };
