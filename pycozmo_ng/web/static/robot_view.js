@@ -148,8 +148,8 @@ export function createRobotView(scene) {
           const nm = m.name || '';
           if (HEAD_PART_GROUPS.some((g) => nm.includes(g))) headPivot.attach(m);
           else if (nm.includes('fork_geo')) forkLevel.attach(m);
-          else if (nm.includes('uprArm_geo')) upperArm.attach(m);
-          else if (nm.includes('lwrArm_L_geo') || nm.includes('lwrArm_R_geo')) lowerArm.attach(m);
+          else if (nm.includes('uprArm')) upperArm.attach(m);
+          else if (nm.includes('lwrArm')) lowerArm.attach(m);
         }
 
         body.remove(fill);
