@@ -220,6 +220,21 @@ _Avoid_: raw `cube_id ± 1` anywhere except `cubes/identity.py`; calling
 the cube index "cube ID" in public API; naming an index variable
 `cube_id`.
 
+**Cube marker size & center** (`vision/cube_detector/`):
+The PnP marker square is the **outer** edge of the printed black-bordered
+square — **25 mm** (`CozmoCubeDetector.square_size_mm`), the extent
+`_quad_from_contour` extrapolates to. Detection thresholds with
+`THRESH_BINARY_INV`, so the contour is the outer boundary of the dark frame;
+the inner white field is ~20 mm. Using 20 mm here under-scaled every distance
+by 20/25 = 0.8 (a cube at 100 mm read as 80 mm — COZMO-16). The fused cube
+**center** is half a cube (22 mm) *behind* the visible face, **away from the
+camera** — never between camera and face (that read ~half a cube short). The
+reported `CubeDetection.distance` is camera→**center**, so it is ~22 mm more
+than the near-face range.
+_Avoid_: setting `square_size_mm` to the inner white field; stepping the
+center toward the camera; trusting the solvePnP face-normal sign (it varies —
+the center step picks the away-from-camera direction explicitly).
+
 **Face index mapping** (cube marker faces, 0-5):
 | face_idx | face_type | rotation | Marker file |
 |----------|-----------|----------|-------------|

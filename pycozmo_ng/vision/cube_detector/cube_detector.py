@@ -187,13 +187,19 @@ class CubeFusionTracker:
         :param face_type: 'wall', 'top', or 'bottom'
         :return: 3D position of cube center
         """
-        # The face normal in camera coordinates (Z-axis of face coordinate system)
-        # Points from face center toward camera
-        face_normal = face_rotation[:, 2]  # Third column of rotation matrix
-
-        # For all face types, the cube center is half_size behind the face along its normal
-        # This works because solvePnP gives us the face center position and orientation
-        offset = -face_normal * self.half_size
+        # The face normal in camera coordinates (Z-axis of face coordinate system).
+        # Its SIGN is not reliable: solvePnP (IPPE_SQUARE) may return the normal
+        # pointing toward the camera or away from it depending on the solution and
+        # whether the disambiguation in ``_solve_pose`` fired (it only flips when
+        # there are two candidates). The cube body is always *behind* the visible
+        # face from the camera, so pick the normal direction that points away from
+        # the camera (positive dot with the face position, which points camera->face)
+        # and step half a cube that way. Stepping the wrong way put the center in
+        # front of the face and made every distance read ~half a cube short.
+        face_normal = face_rotation[:, 2]
+        if float(face_normal @ face_position) < 0.0:
+            face_normal = -face_normal
+        offset = face_normal * self.half_size
 
         return face_position + offset
 
@@ -280,7 +286,7 @@ class CozmoCubeDetector:
         camera_matrix,
         dist_coeffs,
         target_markers,
-        square_size_mm=20.0,
+        square_size_mm=25.0,
         score_threshold=0.6,
         use_clahe=True,
         max_detections=None,
@@ -298,12 +304,13 @@ class CozmoCubeDetector:
         """
         :param target_markers: Marker images (square, any resolution above
             32x32) — one per printable marker.
-        :param square_size_mm: Real life square side length in mm (default 20.0).
-            WARNING: this default is an unverified guess based on the printed
-            marker size relative to the JPG templates; it controls the absolute
-            scale of every distance/position reported by the pipeline. Override
-            after measuring a real cube if your distance readings look off.
-            (COZMO-16)
+        :param square_size_mm: Real life square side length in mm (default 25.0).
+            This is the **outer** edge of the printed black-bordered square — the
+            extent the contour edge-fit (``_quad_from_contour``) extrapolates to
+            — measured off a real cube (COZMO-16). The inner white field is ~20 mm;
+            using that value here under-scaled every distance by 20/25 = 0.8 (a cube
+            at 100 mm read as 80 mm). It controls the absolute scale of every
+            distance/position reported by the pipeline.
         :param score_threshold: Minimum score for marker matching (default 0.6).
         :param use_clahe: Use CLAHE enhancement (slower but better in varied lighting)
         :param max_detections: Stop processing after finding N markers (None = find all)

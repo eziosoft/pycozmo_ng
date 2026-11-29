@@ -404,3 +404,44 @@ class TestCubeFusionTracker:
         tracker = CubeFusionTracker(cube_size_mm=44.0)
         fused = tracker.update([])
         assert fused == {}
+
+
+class TestCubeCenterAndScale:
+    """The cube center must sit half a cube *behind* the visible face (away from
+    the camera), and the default marker size must match the printed outer square
+    (25 mm) so distances are not under-scaled (COZMO-16)."""
+
+    def _center_dist(self, face_pos, face_rot):
+        tracker = CubeFusionTracker(cube_size_mm=44.0)
+        center = tracker._calculate_cube_center_from_face(face_pos, face_rot, "wall")
+        return float(np.linalg.norm(center))
+
+    def test_center_behind_face_normal_forward(self):
+        # solvePnP may return the face normal pointing away from the camera (+Z).
+        center_dist = self._center_dist(np.array([0.0, 0.0, 100.0]), np.eye(3))
+        assert center_dist == pytest.approx(122.0, abs=1e-6)  # 100 + half(22)
+
+    def test_center_behind_face_normal_back(self):
+        # ...or toward the camera (-Z). Either way the center is behind the face.
+        r = np.diag([1.0, 1.0, -1.0])
+        center_dist = self._center_dist(np.array([0.0, 0.0, 100.0]), r)
+        assert center_dist == pytest.approx(122.0, abs=1e-6)
+
+    def test_center_never_in_front_of_face(self):
+        # A cube center between the camera and the face is physically impossible;
+        # it made every distance read ~half a cube short.
+        for z in (80.0, 150.0, 400.0):
+            for r in (np.eye(3), np.diag([1.0, 1.0, -1.0])):
+                assert self._center_dist(np.array([0.0, 0.0, z]), r) > z
+
+    def test_default_marker_size_matches_printed_outer_square(self):
+        # A 25 mm marker (the printed outer black square) at 100 mm must solve to
+        # ~100 mm, not 80 mm — the default square_size_mm is 25, not 20.
+        det = CozmoCubeDetector(np.eye(3), np.zeros(5), [np.zeros((64, 64), np.uint8)])
+        assert det.square_size == 25.0
+        img, _ = cv2.projectPoints(
+            det.obj_points, np.zeros((3, 1)), np.array([[0.0], [0.0], [100.0]]), np.eye(3), np.zeros(5)
+        )
+        ok, _rvec, tvec = det._solve_pose(img.reshape(4, 2).astype(np.float32))
+        assert ok
+        assert float(np.linalg.norm(tvec)) == pytest.approx(100.0, abs=1.0)

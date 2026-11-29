@@ -98,17 +98,33 @@ class TestCubeFusionTrackerFusion:
         assert fused1[0]["confidence"] == fused2[0]["confidence"]
 
     def test_cube_center_offset_from_face(self):
-        """Cube center is half_size behind the face along its normal."""
+        """Cube center is half_size *behind* the visible face (away from camera).
+
+        The camera looks +Z, so a face at z=300 has the cube body behind it at
+        z=300+half_size. The center must never land between the camera and the
+        face (that read every distance ~half a cube short — COZMO-16).
+        """
         tracker = CubeFusionTracker(cube_size_mm=44.0)
-        # Face at z=300, normal toward camera (+Z), so center at z=300-22=278
+        # Face at z=300, solver normal +Z (pointing away from camera, forward).
         det = _make_detection(
             cube_index=0,
             position=np.array([0.0, 0.0, 300.0]),
             rotation_matrix=np.eye(3),
         )
         fused = tracker.update([det])
-        # Face normal is +Z (col 2 of identity), so center = face - half_size * normal
-        assert fused[0]["position"][2] == pytest.approx(278.0, abs=1e-6)
+        assert fused[0]["position"][2] == pytest.approx(322.0, abs=1e-6)
+
+    def test_cube_center_behind_face_regardless_of_normal_sign(self):
+        """The center is behind the face whether the normal points +Z or -Z."""
+        tracker = CubeFusionTracker(cube_size_mm=44.0)
+        for rot in (np.eye(3), np.diag([1.0, 1.0, -1.0])):
+            det = _make_detection(
+                cube_index=0,
+                position=np.array([0.0, 0.0, 300.0]),
+                rotation_matrix=rot,
+            )
+            fused = tracker.update([det])
+            assert fused[0]["position"][2] == pytest.approx(322.0, abs=1e-6)
 
 
 class TestCubeFusionTrackerCleanup:
