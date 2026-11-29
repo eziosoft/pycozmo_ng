@@ -16,12 +16,20 @@ export function createRobotView(scene) {
   function createRobot() {
     const group = new THREE.Group();
 
+    // Body sub-group: only this tilts with pitch/roll (COZMO-93). The floor
+    // overlay stays on the parent group so a tilted body never swings the
+    // (large) floor plane up in front of the camera and hides the robot.
+    const body = new THREE.Group();
+    body.rotation.order = 'YXZ';
+    group.add(body);
+    group.userData.body = body;
+
     const geo = new THREE.BoxGeometry(56, 70, 90);
     const wire = new THREE.LineSegments(
       new THREE.EdgesGeometry(geo),
       new THREE.LineBasicMaterial({ color: 0x9ea9a3 })
     );
-    group.add(wire);
+    body.add(wire);
     const fill = new THREE.Mesh(
       geo,
       new THREE.MeshLambertMaterial({
@@ -30,7 +38,7 @@ export function createRobotView(scene) {
         opacity: 0.2,
       })
     );
-    group.add(fill);
+    body.add(fill);
 
     fill.position.set(0, 35, -5);
     wire.position.set(0, 35, -5);
@@ -39,21 +47,21 @@ export function createRobotView(scene) {
     const camMat = new THREE.MeshBasicMaterial({ color: 0xe0a530 });
     const camMarker = new THREE.Mesh(camGeo, camMat);
     camMarker.position.set(0, 38, 30);
-    group.add(camMarker);
+    body.add(camMarker);
 
     return group;
   }
   const robot = createRobot();
-  // Yaw (Y) then pitch (X) then roll (Z): body attitude tilts the box while
-  // heading stays the world yaw. Body +X fwd / +Y left / +Z up map to the
-  // robot-local +Z fwd / +X left / +Y up, so pitch→rotation.x, roll→rotation.z.
-  robot.rotation.order = 'YXZ';
+  // Yaw (Y) stays on the robot group; pitch (X) / roll (Z) tilt the body
+  // sub-group only. Body +X fwd / +Y left / +Z up map to the robot-local
+  // +Z fwd / +X left / +Y up, so pitch→rotation.x, roll→rotation.z.
   robot.userData = {
     heading: 0, targetHeading: 0,
     pitch: 0, targetPitch: 0,
     roll: 0, targetRoll: 0,
     pos: new THREE.Vector3(0, 40, 0),
     targetPos: new THREE.Vector3(0, 40, 0),
+    body: robot.userData.body,
   };
   scene.add(robot);
 

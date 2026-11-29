@@ -408,11 +408,13 @@
         robot.rotation.y = robot.userData.heading;
 
         // Body attitude (COZMO-93): ease pitch/roll toward the target so the
-        // box visibly tilts with the robot (level reads 0/0).
+        // body box visibly tilts (level reads 0/0). Only the body sub-group
+        // tilts — the floor overlay stays level so it can't occlude the robot.
         robot.userData.pitch += (robot.userData.targetPitch - robot.userData.pitch) * 0.25;
         robot.userData.roll += (robot.userData.targetRoll - robot.userData.roll) * 0.25;
-        robot.rotation.x = robot.userData.pitch;
-        robot.rotation.z = robot.userData.roll;
+        const body = robot.userData.body;
+        body.rotation.x = robot.userData.pitch;
+        body.rotation.z = robot.userData.roll;
 
         _tmpPos.copy(robot.userData.targetPos);
         robot.position.lerp(_tmpPos, 0.25);
