@@ -26,13 +26,13 @@ from pycozmo_ng.wifi import connect_to_cozmo_wifi, get_local_ip
 logger = logging.getLogger("pycozmo_ng.demo")
 
 # Number of startup phases reported by _step().
-TOTAL_STEPS = 12
+TOTAL_STEPS = 11
 
 VIEWER_PORT = 8765
 
 
 def _step(n: int, msg: str, *args: object) -> None:
-    """Log a numbered startup step, e.g. ``[3/12] Starting web viewer...``.
+    """Log a numbered startup step, e.g. ``[3/11] Starting web viewer...``.
 
     Extra arguments are lazily formatted into ``msg`` (printf-style), like
     regular ``logger`` calls.
@@ -195,18 +195,15 @@ def main():
             _step(9, "Enabling browser keyboard remote control...")
             cozmo.enable_remote_control()
 
-            _step(10, 'Cozmo greets: "Hello, I am Cozmo"')
-            cozmo.say("Hello, I am Cozmo")
-
-            _step(11, "Setting localization origin at the current robot pose...")
+            _step(10, "Setting localization origin at the current robot pose...")
             cozmo.set_origin()
 
             if args.mcp is not None:
-                _step(12, "Starting MCP endpoint (streamable HTTP, port %d)...", args.mcp)
+                _step(11, "Starting MCP endpoint (streamable HTTP, port %d)...", args.mcp)
                 cozmo.mcp.start(port=args.mcp)
                 logger.info("MCP endpoint for LLM clients: http://%s:%d/mcp", get_local_ip(), args.mcp)
             else:
-                _step(12, "Skipping MCP endpoint (--mcp not given)")
+                _step(11, "Skipping MCP endpoint (--mcp not given)")
 
             logger.info("READY - startup took %.1f s", time.monotonic() - t_start)
             logger.info(
