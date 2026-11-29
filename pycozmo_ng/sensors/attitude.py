@@ -13,8 +13,8 @@ This is the attitude the cube tracker needs (COZMO-90): today the camera->body
 transform only knows the head servo angle, so a body that pitches or rolls (ramp,
 bump, carried) skews every fused cube pose. The filter is source-agnostic —
 :meth:`AttitudeEstimator.update` takes any ``(accel, gyro, dt)`` — so it can be
-fed by ``RobotState`` (~10 Hz) now or by the high-rate ``imuDataChunk`` stream
-(``sensors/imu_stream.py``) once that is verified on the robot.
+fed by ``RobotState`` (~10 Hz) now, or by a high-rate ``imuDataChunk`` stream
+once that wire layout is verified on the robot (COZMO-92, currently reverted).
 """
 
 from __future__ import annotations

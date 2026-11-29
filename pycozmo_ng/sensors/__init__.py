@@ -9,12 +9,9 @@ from pycozmo_ng.sensors.gyro_calibration import (
     GyroCalibration,
     GyroCalibrationRetriever,
 )
-from pycozmo_ng.sensors.imu_stream import ImuSample, ImuStream
 
 __all__ = [
     "AttitudeEstimator",
     "GyroCalibration",
     "GyroCalibrationRetriever",
-    "ImuSample",
-    "ImuStream",
 ]

@@ -6151,357 +6151,6 @@ class ObjectAccel(Packet):
         return cls(timestamp=timestamp, object_id=object_id, accel_x=accel_x, accel_y=accel_y, accel_z=accel_z)
 
 
-class ImuDataChunk(Packet):
-    """High-rate IMU: 8 samples, channel-major (accel xyz then gyro xyz)."""
-
-    __slots__ = (
-        "_accel_x",  # float[8]
-        "_accel_y",  # float[8]
-        "_accel_z",  # float[8]
-        "_gyro_x",  # float[8]
-        "_gyro_y",  # float[8]
-        "_gyro_z",  # float[8]
-        "_unknown0",  # uint8
-        "_unknown1",  # uint8
-        "_unknown2",  # uint8
-    )
-
-    def __init__(
-        self, accel_x=(), accel_y=(), accel_z=(), gyro_x=(), gyro_y=(), gyro_z=(), unknown0=0, unknown1=0, unknown2=0
-    ):
-        super().__init__(PacketType.EVENT, packet_id=0xBF)
-        self.accel_x = accel_x
-        self.accel_y = accel_y
-        self.accel_z = accel_z
-        self.gyro_x = gyro_x
-        self.gyro_y = gyro_y
-        self.gyro_z = gyro_z
-        self.unknown0 = unknown0
-        self.unknown1 = unknown1
-        self.unknown2 = unknown2
-
-    @property
-    def accel_x(self):
-        return self._accel_x
-
-    @accel_x.setter
-    def accel_x(self, value):
-        self._accel_x = validate_farray(
-            "accel_x", value, 8, lambda name, value_inner: validate_float(name, value_inner)
-        )
-
-    @property
-    def accel_y(self):
-        return self._accel_y
-
-    @accel_y.setter
-    def accel_y(self, value):
-        self._accel_y = validate_farray(
-            "accel_y", value, 8, lambda name, value_inner: validate_float(name, value_inner)
-        )
-
-    @property
-    def accel_z(self):
-        return self._accel_z
-
-    @accel_z.setter
-    def accel_z(self, value):
-        self._accel_z = validate_farray(
-            "accel_z", value, 8, lambda name, value_inner: validate_float(name, value_inner)
-        )
-
-    @property
-    def gyro_x(self):
-        return self._gyro_x
-
-    @gyro_x.setter
-    def gyro_x(self, value):
-        self._gyro_x = validate_farray("gyro_x", value, 8, lambda name, value_inner: validate_float(name, value_inner))
-
-    @property
-    def gyro_y(self):
-        return self._gyro_y
-
-    @gyro_y.setter
-    def gyro_y(self, value):
-        self._gyro_y = validate_farray("gyro_y", value, 8, lambda name, value_inner: validate_float(name, value_inner))
-
-    @property
-    def gyro_z(self):
-        return self._gyro_z
-
-    @gyro_z.setter
-    def gyro_z(self, value):
-        self._gyro_z = validate_farray("gyro_z", value, 8, lambda name, value_inner: validate_float(name, value_inner))
-
-    @property
-    def unknown0(self):
-        return self._unknown0
-
-    @unknown0.setter
-    def unknown0(self, value):
-        self._unknown0 = validate_integer("unknown0", value, 0, 255)
-
-    @property
-    def unknown1(self):
-        return self._unknown1
-
-    @unknown1.setter
-    def unknown1(self, value):
-        self._unknown1 = validate_integer("unknown1", value, 0, 255)
-
-    @property
-    def unknown2(self):
-        return self._unknown2
-
-    @unknown2.setter
-    def unknown2(self, value):
-        self._unknown2 = validate_integer("unknown2", value, 0, 255)
-
-    def __len__(self):
-        return 32 + 32 + 32 + 32 + 32 + 32 + 1 + 1 + 1
-
-    def __repr__(self):
-        return (
-            f"{type(self).__name__}("
-            f"accel_x={self._accel_x}, "
-            f"accel_y={self._accel_y}, "
-            f"accel_z={self._accel_z}, "
-            f"gyro_x={self._gyro_x}, "
-            f"gyro_y={self._gyro_y}, "
-            f"gyro_z={self._gyro_z}, "
-            f"unknown0={self._unknown0}, "
-            f"unknown1={self._unknown1}, "
-            f"unknown2={self._unknown2})"
-        )
-
-    def to_bytes(self):
-        writer = BinaryWriter()
-        self.to_writer(writer)
-        return writer.dumps()
-
-    def to_writer(self, writer):
-        writer.write_farray(self._accel_x, "f", 8)
-        writer.write_farray(self._accel_y, "f", 8)
-        writer.write_farray(self._accel_z, "f", 8)
-        writer.write_farray(self._gyro_x, "f", 8)
-        writer.write_farray(self._gyro_y, "f", 8)
-        writer.write_farray(self._gyro_z, "f", 8)
-        writer.write(self._unknown0, "B")
-        writer.write(self._unknown1, "B")
-        writer.write(self._unknown2, "B")
-
-    @classmethod
-    def from_bytes(cls, buffer):
-        reader = BinaryReader(buffer)
-        obj = cls.from_reader(reader)
-        return obj
-
-    @classmethod
-    def from_reader(cls, reader):
-        accel_x = reader.read_farray("f", 8)
-        accel_y = reader.read_farray("f", 8)
-        accel_z = reader.read_farray("f", 8)
-        gyro_x = reader.read_farray("f", 8)
-        gyro_y = reader.read_farray("f", 8)
-        gyro_z = reader.read_farray("f", 8)
-        unknown0 = reader.read("B")
-        unknown1 = reader.read("B")
-        unknown2 = reader.read("B")
-        return cls(
-            accel_x=accel_x,
-            accel_y=accel_y,
-            accel_z=accel_z,
-            gyro_x=gyro_x,
-            gyro_y=gyro_y,
-            gyro_z=gyro_z,
-            unknown0=unknown0,
-            unknown1=unknown1,
-            unknown2=unknown2,
-        )
-
-
-class ImuRawDataChunk(Packet):
-    """High-rate raw IMU: two uint16[3] (accel, gyro) + 2 trailing bytes."""
-
-    __slots__ = (
-        "_accel_raw",  # uint16[3]
-        "_gyro_raw",  # uint16[3]
-        "_unknown0",  # uint8
-        "_unknown1",  # uint8
-    )
-
-    def __init__(self, accel_raw=(), gyro_raw=(), unknown0=0, unknown1=0):
-        super().__init__(PacketType.EVENT, packet_id=0xC7)
-        self.accel_raw = accel_raw
-        self.gyro_raw = gyro_raw
-        self.unknown0 = unknown0
-        self.unknown1 = unknown1
-
-    @property
-    def accel_raw(self):
-        return self._accel_raw
-
-    @accel_raw.setter
-    def accel_raw(self, value):
-        self._accel_raw = validate_farray(
-            "accel_raw", value, 3, lambda name, value_inner: validate_integer(name, value_inner, 0, 65535)
-        )
-
-    @property
-    def gyro_raw(self):
-        return self._gyro_raw
-
-    @gyro_raw.setter
-    def gyro_raw(self, value):
-        self._gyro_raw = validate_farray(
-            "gyro_raw", value, 3, lambda name, value_inner: validate_integer(name, value_inner, 0, 65535)
-        )
-
-    @property
-    def unknown0(self):
-        return self._unknown0
-
-    @unknown0.setter
-    def unknown0(self, value):
-        self._unknown0 = validate_integer("unknown0", value, 0, 255)
-
-    @property
-    def unknown1(self):
-        return self._unknown1
-
-    @unknown1.setter
-    def unknown1(self, value):
-        self._unknown1 = validate_integer("unknown1", value, 0, 255)
-
-    def __len__(self):
-        return 6 + 6 + 1 + 1
-
-    def __repr__(self):
-        return (
-            f"{type(self).__name__}("
-            f"accel_raw={self._accel_raw}, "
-            f"gyro_raw={self._gyro_raw}, "
-            f"unknown0={self._unknown0}, "
-            f"unknown1={self._unknown1})"
-        )
-
-    def to_bytes(self):
-        writer = BinaryWriter()
-        self.to_writer(writer)
-        return writer.dumps()
-
-    def to_writer(self, writer):
-        writer.write_farray(self._accel_raw, "H", 3)
-        writer.write_farray(self._gyro_raw, "H", 3)
-        writer.write(self._unknown0, "B")
-        writer.write(self._unknown1, "B")
-
-    @classmethod
-    def from_bytes(cls, buffer):
-        reader = BinaryReader(buffer)
-        obj = cls.from_reader(reader)
-        return obj
-
-    @classmethod
-    def from_reader(cls, reader):
-        accel_raw = reader.read_farray("H", 3)
-        gyro_raw = reader.read_farray("H", 3)
-        unknown0 = reader.read("B")
-        unknown1 = reader.read("B")
-        return cls(accel_raw=accel_raw, gyro_raw=gyro_raw, unknown0=unknown0, unknown1=unknown1)
-
-
-class ImuTemperature(Packet):
-    """IMU temperature in degrees Celsius."""
-
-    __slots__ = (
-        "_temperature",  # float
-    )
-
-    def __init__(self, temperature=0.0):
-        super().__init__(PacketType.EVENT, packet_id=0xDC)
-        self.temperature = temperature
-
-    @property
-    def temperature(self):
-        return self._temperature
-
-    @temperature.setter
-    def temperature(self, value):
-        self._temperature = validate_float("temperature", value)
-
-    def __len__(self):
-        return 4
-
-    def __repr__(self):
-        return f"{type(self).__name__}(temperature={self._temperature})"
-
-    def to_bytes(self):
-        writer = BinaryWriter()
-        self.to_writer(writer)
-        return writer.dumps()
-
-    def to_writer(self, writer):
-        writer.write(self._temperature, "f")
-
-    @classmethod
-    def from_bytes(cls, buffer):
-        reader = BinaryReader(buffer)
-        obj = cls.from_reader(reader)
-        return obj
-
-    @classmethod
-    def from_reader(cls, reader):
-        temperature = reader.read("f")
-        return cls(temperature=temperature)
-
-
-class ImuRequest(Packet):
-    """Request the robot stream high-rate IMU data (duration unit unverified)."""
-
-    __slots__ = (
-        "_duration",  # float
-    )
-
-    def __init__(self, duration=0.0):
-        super().__init__(PacketType.COMMAND, packet_id=0x4A)
-        self.duration = duration
-
-    @property
-    def duration(self):
-        return self._duration
-
-    @duration.setter
-    def duration(self, value):
-        self._duration = validate_float("duration", value)
-
-    def __len__(self):
-        return 4
-
-    def __repr__(self):
-        return f"{type(self).__name__}(duration={self._duration})"
-
-    def to_bytes(self):
-        writer = BinaryWriter()
-        self.to_writer(writer)
-        return writer.dumps()
-
-    def to_writer(self, writer):
-        writer.write(self._duration, "f")
-
-    @classmethod
-    def from_bytes(cls, buffer):
-        reader = BinaryReader(buffer)
-        obj = cls.from_reader(reader)
-        return obj
-
-    @classmethod
-    def from_reader(cls, reader):
-        duration = reader.read("f")
-        return cls(duration=duration)
-
-
 PACKETS_BY_ID = {
     0x03: LightStateCenter,  # 3
     0x04: CubeLights,  # 4
@@ -6527,7 +6176,6 @@ PACKETS_BY_ID = {
     0x40: TrimPath,  # 64
     0x41: ExecutePath,  # 65
     0x45: SetOrigin,  # 69
-    0x4A: ImuRequest,  # 74
     0x4B: SyncTime,  # 75
     0x4C: EnableCamera,  # 76
     0x57: SetCameraParams,  # 87
@@ -6557,12 +6205,10 @@ PACKETS_BY_ID = {
     0xB5: ObjectStoppedMoving,  # 181
     0xB6: ObjectTapped,  # 182
     0xB9: ObjectTapFiltered,  # 185
-    0xBF: ImuDataChunk,  # 191
     0xC2: RobotDelocalized,  # 194
     0xC3: RobotPoked,  # 195
     0xC4: AcknowledgeAction,  # 196
     0xC6: PathFollowingEvent,  # 198
-    0xC7: ImuRawDataChunk,  # 199
     0xC9: HardwareInfo,  # 201
     0xCA: AnimationStarted,  # 202
     0xCB: AnimationEnded,  # 203
@@ -6572,7 +6218,6 @@ PACKETS_BY_ID = {
     0xD1: MotorCalibration,  # 209
     0xD7: ObjectUpAxisChanged,  # 215
     0xDB: ButtonPressed,  # 219
-    0xDC: ImuTemperature,  # 220
     0xDD: FallingStarted,  # 221
     0xDE: FallingStopped,  # 222
     0xED: BodyInfo,  # 237
@@ -6621,9 +6266,6 @@ PACKETS_BY_GROUP = {
     "firmware": {
         0xAF,  # FirmwareUpdate
         0xEF,  # FirmwareUpdateResult
-    },
-    "imu": {
-        0x4A,  # ImuRequest
     },
     "lights": {
         0x03,  # LightStateCenter
@@ -6676,9 +6318,6 @@ PACKETS_BY_GROUP = {
         0xD7,  # ObjectUpAxisChanged
     },
     "state": {
-        0xBF,  # ImuDataChunk
-        0xC7,  # ImuRawDataChunk
-        0xDC,  # ImuTemperature
         0xF0,  # RobotState
         0xF1,  # AnimationState
         0xF2,  # ImageChunk

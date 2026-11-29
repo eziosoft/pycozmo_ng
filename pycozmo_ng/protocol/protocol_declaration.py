@@ -995,52 +995,5 @@ PROTOCOL = Protocol(
                 FloatArgument("accel_z"),
             ],
         ),
-        # High-rate IMU stream (COZMO-92). Layouts recovered from
-        # libcozmoEngine.so Unpack/Pack (see tracker page COZMO-DOC-27):
-        # imuDataChunk = 6 x float[8] (channel-major, 8 buffered samples) + 3
-        # trailing bytes; imuRawDataChunk = 2 x uint16[3] + 2 bytes.
-        Event(
-            0xBF,
-            "ImuDataChunk",
-            group="state",
-            description="High-rate IMU: 8 samples, channel-major (accel xyz then gyro xyz).",
-            arguments=[
-                FArrayArgument("accel_x", data_type=FloatArgument(), length=8),
-                FArrayArgument("accel_y", data_type=FloatArgument(), length=8),
-                FArrayArgument("accel_z", data_type=FloatArgument(), length=8),
-                FArrayArgument("gyro_x", data_type=FloatArgument(), length=8),
-                FArrayArgument("gyro_y", data_type=FloatArgument(), length=8),
-                FArrayArgument("gyro_z", data_type=FloatArgument(), length=8),
-                UInt8Argument("unknown0"),
-                UInt8Argument("unknown1"),
-                UInt8Argument("unknown2"),
-            ],
-        ),
-        Event(
-            0xC7,
-            "ImuRawDataChunk",
-            group="state",
-            description="High-rate raw IMU: two uint16[3] (accel, gyro) + 2 trailing bytes.",
-            arguments=[
-                FArrayArgument("accel_raw", data_type=UInt16Argument(), length=3),
-                FArrayArgument("gyro_raw", data_type=UInt16Argument(), length=3),
-                UInt8Argument("unknown0"),
-                UInt8Argument("unknown1"),
-            ],
-        ),
-        Event(
-            0xDC,
-            "ImuTemperature",
-            group="state",
-            description="IMU temperature in degrees Celsius.",
-            arguments=[FloatArgument("temperature")],
-        ),
-        Command(
-            0x4A,
-            "ImuRequest",
-            group="imu",
-            description="Request the robot stream high-rate IMU data (duration unit unverified).",
-            arguments=[FloatArgument("duration")],
-        ),
     ],
 )

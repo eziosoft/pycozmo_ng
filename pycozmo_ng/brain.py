@@ -25,7 +25,6 @@ from pycozmo_ng.navigation.world_map import WorldMap
 from pycozmo_ng.protocol import protocol_encoder
 from pycozmo_ng.sensors.attitude import AttitudeEstimator
 from pycozmo_ng.sensors.gyro_calibration import GyroCalibration
-from pycozmo_ng.sensors.imu_stream import ImuStream
 from pycozmo_ng.util.robot import RobotStatusFlag
 from pycozmo_ng.vision.annotation import AnnotationEngine
 from pycozmo_ng.vision.cube_detector.detection_pipeline import (
@@ -62,8 +61,6 @@ class Brain:
         # The handler is registered lazily in setup_sensors(), once per client.
         self.gyro_calibration = GyroCalibration()
         self._gyro_wired: object | None = None
-        # High-rate IMU history (0xBF), filled for the attitude filter (COZMO-92/93).
-        self.imu_stream = ImuStream()
         # Attitude (roll/pitch/yaw) from gyro+accel (COZMO-93); fed by RobotState.
         self.attitude = AttitudeEstimator()
         self._last_attitude_time: float | None = None
@@ -156,7 +153,6 @@ class Brain:
         if self.cli is None or self._gyro_wired is self.cli:
             return
         self.cli.add_handler(event.EvtRobotStateUpdated, self._on_robot_state_sensors)
-        self.cli.add_handler(protocol_encoder.ImuDataChunk, self.imu_stream.on_imu_data)
         self._gyro_wired = self.cli
 
     def _on_robot_state_sensors(self, cli) -> None:
