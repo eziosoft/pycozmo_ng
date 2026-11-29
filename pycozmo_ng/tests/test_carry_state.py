@@ -345,7 +345,10 @@ def _fake_cli(lift_mm: float, robot_status: int = FORK_SETTLED):
         left_wheel_speed=SimpleNamespace(mmps=0.0),
         right_wheel_speed=SimpleNamespace(mmps=0.0),
         head_angle=SimpleNamespace(degrees=0.0),
-        lift_position=SimpleNamespace(height=SimpleNamespace(mm=lift_mm)),
+        lift_position=SimpleNamespace(
+            height=SimpleNamespace(mm=lift_mm),
+            angle=SimpleNamespace(degrees=0.0),
+        ),
         robot_status=robot_status,
         cliff_data=None,
     )

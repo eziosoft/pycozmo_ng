@@ -418,6 +418,9 @@ class Brain:
                 right_wheel_speed=round(c.right_wheel_speed.mmps, 1),
                 head_angle=round(c.head_angle.degrees, 1),
                 lift_height=round(c.lift_position.height.mm, 1),
+                # Raw lift arm angle (deg) — the viewer's rig rotates the arms by
+                # this (the misnamed lift_height_mm is really the angle).
+                lift_angle=round(c.lift_position.angle.degrees, 1),
                 cliff_data=c.cliff_data,
                 # Body attitude (COZMO-93) for the HUD + robot tilt.
                 attitude={

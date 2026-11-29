@@ -340,11 +340,11 @@
           robot.userData.targetPitch = att.pitch || 0;
           robot.userData.targetRoll = att.roll || 0;
         }
-        // Head pitch + fork lift (COZMO-93 viewer): driven by live telemetry.
+        // Head pitch + lift arm angle (COZMO-93 viewer): driven by live telemetry.
         const t = state.telemetry;
         if (t) {
           if (t.head_angle != null) robot.userData.targetHeadDeg = t.head_angle;
-          if (t.lift_height != null) robot.userData.targetLiftMm = t.lift_height;
+          if (t.lift_angle != null) robot.userData.targetLiftAngleDeg = t.lift_angle;
         }
         if (!hasRobotPose) {
           robot.userData.heading = robot.userData.targetHeading;
@@ -426,20 +426,28 @@
         body.rotation.x = -THREE.MathUtils.degToRad(robot.userData.pitch);
         body.rotation.z = THREE.MathUtils.degToRad(robot.userData.roll);
 
-        // Head pitch (about the neck, left axis) and fork lift, eased toward the
-        // telemetry targets. Positive head_angle = looking up -> negative
-        // rotation.x lifts the face (same convention as body pitch). The lift
-        // group slides up +Y by lift_height mm. Both no-op until the model's
-        // pivots exist (they are created once the OBJ finishes loading).
+        // Head pitch (about the neck, model Y axis) and the lift arms (about the
+        // upper/lower arm joints; the fork counter-rotates to stay vertical),
+        // eased toward the telemetry targets. The rig pivots + the default-pose
+        // offset come from the original SDK's OpenGL viewer. All no-op until the
+        // model's pivots exist (created once the OBJ finishes loading).
         const headPivot = robot.userData.headPivot;
         if (headPivot) {
           robot.userData.headDeg += (robot.userData.targetHeadDeg - robot.userData.headDeg) * 0.35;
-          headPivot.rotation.x = -THREE.MathUtils.degToRad(robot.userData.headDeg);
+          // SDK: glRotatef(-head_angle, 0,1,0) about the model's left axis.
+          headPivot.rotation.y = -THREE.MathUtils.degToRad(robot.userData.headDeg);
         }
-        const liftGroup = robot.userData.liftGroup;
-        if (liftGroup) {
-          robot.userData.liftMm += (robot.userData.targetLiftMm - robot.userData.liftMm) * 0.35;
-          liftGroup.position.y = robot.userData.liftMm;
+        if (robot.userData.upperArm) {
+          robot.userData.liftAngleDeg +=
+            (robot.userData.targetLiftAngleDeg - robot.userData.liftAngleDeg) * 0.35;
+          // SDK: lift_angle = -(raw - LIFT_ANGLE_IN_DEFAULT_POSE), default -11.36 deg.
+          const la = THREE.MathUtils.degToRad(
+            -(robot.userData.liftAngleDeg - (-11.36))
+          );
+          robot.userData.upperArm.rotation.y = la;
+          robot.userData.lowerArm.rotation.y = la;
+          robot.userData.forkFollow.rotation.y = la;
+          robot.userData.forkLevel.rotation.y = -la;
         }
 
         _tmpPos.copy(robot.userData.targetPos);

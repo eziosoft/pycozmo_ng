@@ -34,11 +34,18 @@ const HEAD_PART_GROUPS = [
   'eyeLid_R_top_geo', 'eyeLid_L_top_geo', 'eyeLid_L_btm_geo', 'eyeLid_R_btm_geo',
   'backScreen_mat', 'overscan_1_geo',
 ];
-const FORK_PART_GROUPS = ['fork_geo', 'uprArm_geo', 'lwrArm_L_geo', 'lwrArm_R_geo'];
-// Neck pivot in robot-local mm (back-bottom of the head); the head yaws/pitches
-// about the left axis here. Approximated from the head geometry — nudge if the
-// tilt looks off.
-const HEAD_PIVOT = new THREE.Vector3(0, 27, -18);
+// Rig pivots in MODEL space (cm), taken verbatim from the original SDK's OpenGL
+// viewer (src/cozmo/opengl.py). The head pitches about the model's Y (left) axis
+// at the neck; the lift arms rotate about the upper/lower arm joints and the
+// fork counter-rotates about its own pivot so it stays vertical. The pivots are
+// children of the model group, so they inherit its scale + change-of-basis.
+const HEAD_PIVOT_X = -1.1, HEAD_PIVOT_Z = 4.75;
+const UPPER_ARM_PIVOT_X = -3.73, UPPER_ARM_PIVOT_Z = 4.47;
+const LOWER_ARM_PIVOT_X = -3.74, LOWER_ARM_PIVOT_Z = 3.27;
+const FORK_PIVOT_X = 3.0, FORK_PIVOT_Z = 3.4;
+// The lift arm's angle in the model's default (forks-down) pose; the SDK
+// subtracts it so the animated lift angle is 0 at rest.
+const LIFT_ANGLE_IN_DEFAULT_POSE_DEG = -11.36;
 
 async function loadRobotModel() {
   const mtl = await new MTLLoader().loadAsync(ROBOT_MODEL_MTL_URL);
@@ -102,19 +109,33 @@ export function createRobotView(scene) {
 
     // Swap the placeholder box for the real Cozmo OBJ model (materials only).
     // The model is parented to the body sub-group, so it tilts with attitude.
-    // Its head and fork assemblies are split into their own pivots so they can
-    // be animated from telemetry (head_angle / lift_height).
+    // Its head and lift assemblies are split into SDK rig pivots (model space)
+    // so they can be animated from telemetry (head_angle / lift angle).
     loadRobotModel().then(
       (model) => {
         body.add(model);
         body.updateMatrixWorld(true);
 
+        // Head pivot (neck). Rotates about the model's Y (left) axis.
         const headPivot = new THREE.Group();
-        headPivot.position.copy(HEAD_PIVOT);
-        body.add(headPivot);
-        const liftGroup = new THREE.Group();
-        body.add(liftGroup);
-        body.updateMatrixWorld(true);
+        headPivot.position.set(HEAD_PIVOT_X, 0, HEAD_PIVOT_Z);
+        model.add(headPivot);
+        // Upper/lower arm pivots (lift).
+        const upperArm = new THREE.Group();
+        upperArm.position.set(UPPER_ARM_PIVOT_X, 0, UPPER_ARM_PIVOT_Z);
+        model.add(upperArm);
+        const lowerArm = new THREE.Group();
+        lowerArm.position.set(LOWER_ARM_PIVOT_X, 0, LOWER_ARM_PIVOT_Z);
+        model.add(lowerArm);
+        // Fork: follows the upper arm, then counter-rotates about its own pivot
+        // so it always hangs vertically (two nested pivots, as in the SDK).
+        const forkFollow = new THREE.Group();
+        forkFollow.position.set(UPPER_ARM_PIVOT_X, 0, UPPER_ARM_PIVOT_Z);
+        model.add(forkFollow);
+        const forkLevel = new THREE.Group();
+        forkLevel.position.set(FORK_PIVOT_X, 0, FORK_PIVOT_Z);
+        forkFollow.add(forkLevel);
+        model.updateMatrixWorld(true);
 
         const meshes = [];
         model.traverse((c) => {
@@ -123,7 +144,9 @@ export function createRobotView(scene) {
         for (const m of meshes) {
           const nm = m.name || '';
           if (HEAD_PART_GROUPS.some((g) => nm.includes(g))) headPivot.attach(m);
-          else if (FORK_PART_GROUPS.some((g) => nm.includes(g))) liftGroup.attach(m);
+          else if (nm.includes('fork_geo')) forkLevel.attach(m);
+          else if (nm.includes('uprArm_geo')) upperArm.attach(m);
+          else if (nm.includes('lwrArm_L_geo') || nm.includes('lwrArm_R_geo')) lowerArm.attach(m);
         }
 
         body.remove(fill);
@@ -133,7 +156,10 @@ export function createRobotView(scene) {
         wire.material.dispose();
 
         group.userData.headPivot = headPivot;
-        group.userData.liftGroup = liftGroup;
+        group.userData.upperArm = upperArm;
+        group.userData.lowerArm = lowerArm;
+        group.userData.forkFollow = forkFollow;
+        group.userData.forkLevel = forkLevel;
       },
       () => {
         // Model unavailable — keep the placeholder box.
@@ -151,7 +177,7 @@ export function createRobotView(scene) {
     pitch: 0, targetPitch: 0,
     roll: 0, targetRoll: 0,
     headDeg: 0, targetHeadDeg: 0,   // head pitch (deg, + = up) from telemetry
-    liftMm: 0, targetLiftMm: 0,     // fork lift (mm) from telemetry
+    liftAngleDeg: 0, targetLiftAngleDeg: 0,  // raw lift arm angle (deg) from telemetry
     pos: new THREE.Vector3(0, 40, 0),
     targetPos: new THREE.Vector3(0, 40, 0),
     body: robot.userData.body,
