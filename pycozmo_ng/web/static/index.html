@@ -340,6 +340,12 @@
           robot.userData.targetPitch = att.pitch || 0;
           robot.userData.targetRoll = att.roll || 0;
         }
+        // Head pitch + fork lift (COZMO-93 viewer): driven by live telemetry.
+        const t = state.telemetry;
+        if (t) {
+          if (t.head_angle != null) robot.userData.targetHeadDeg = t.head_angle;
+          if (t.lift_height != null) robot.userData.targetLiftMm = t.lift_height;
+        }
         if (!hasRobotPose) {
           robot.userData.heading = robot.userData.targetHeading;
           robot.rotation.y = robot.userData.heading;
@@ -419,6 +425,22 @@
         const body = robot.userData.body;
         body.rotation.x = -THREE.MathUtils.degToRad(robot.userData.pitch);
         body.rotation.z = THREE.MathUtils.degToRad(robot.userData.roll);
+
+        // Head pitch (about the neck, left axis) and fork lift, eased toward the
+        // telemetry targets. Positive head_angle = looking up -> negative
+        // rotation.x lifts the face (same convention as body pitch). The lift
+        // group slides up +Y by lift_height mm. Both no-op until the model's
+        // pivots exist (they are created once the OBJ finishes loading).
+        const headPivot = robot.userData.headPivot;
+        if (headPivot) {
+          robot.userData.headDeg += (robot.userData.targetHeadDeg - robot.userData.headDeg) * 0.35;
+          headPivot.rotation.x = -THREE.MathUtils.degToRad(robot.userData.headDeg);
+        }
+        const liftGroup = robot.userData.liftGroup;
+        if (liftGroup) {
+          robot.userData.liftMm += (robot.userData.targetLiftMm - robot.userData.liftMm) * 0.35;
+          liftGroup.position.y = robot.userData.liftMm;
+        }
 
         _tmpPos.copy(robot.userData.targetPos);
         robot.position.lerp(_tmpPos, 0.25);

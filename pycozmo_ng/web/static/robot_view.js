@@ -1,6 +1,6 @@
-// Robot view — the robot's rendered body (wireframe box + camera marker)
-// and the floor camera overlay: a canvas-texture plane parented to the
-// robot, fed live from the /floor-video MJPEG stream in body frame.
+// Robot view — the robot's rendered body (real Cozmo OBJ model, original Anki
+// SDK assets) and the floor camera overlay: a canvas-texture plane parented to
+// the robot, fed live from the /floor-video MJPEG stream in body frame.
 //
 // The floor camera is on the robot's bottom; the projected image shows the
 // floor area around the robot in body frame. The overlay must follow the
@@ -8,6 +8,57 @@
 // floor_center_mm are (forward, left) body-frame values from the server.
 
 import * as THREE from 'three';
+import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
+import { MTLLoader } from 'three/addons/loaders/MTLLoader.js';
+
+// Real Cozmo mesh (original Anki SDK, assets/cozmo.obj + cozmo.mtl — materials
+// only, no texture). Authored in millimetres-per-~9.76-unit forward extent.
+const ROBOT_MODEL_OBJ_URL = '/models/cozmo.obj';
+const ROBOT_MODEL_MTL_URL = '/models/cozmo.mtl';
+// Model-native axes (X forward, Y left, Z up) -> robot-local (X left, Y up,
+// Z forward). A proper rotation (det = +1), so the model is not mirrored.
+const ROBOT_MODEL_CORRECTION = new THREE.Matrix4().set(
+  0, 1, 0, 0,
+  0, 0, 1, 0,
+  1, 0, 0, 0,
+  0, 0, 0, 1
+);
+// Model forward extent (native units) is scaled to this many mm — matches the
+// old placeholder box length (90) so the robot footprint is unchanged.
+const ROBOT_MODEL_LEN_MM = 90;
+
+// OBJ groups that make up the two moving assemblies (see assets/cozmo.obj).
+// The head pitches about the neck; the fork + arms translate up with the lift.
+const HEAD_PART_GROUPS = [
+  'head_geo', 'front_Screen_geo', 'eye_L_geo', 'eye_R_geo', 'screenEdge_geo',
+  'eyeLid_R_top_geo', 'eyeLid_L_top_geo', 'eyeLid_L_btm_geo', 'eyeLid_R_btm_geo',
+  'backScreen_mat', 'overscan_1_geo',
+];
+const FORK_PART_GROUPS = ['fork_geo', 'uprArm_geo', 'lwrArm_L_geo', 'lwrArm_R_geo'];
+// Neck pivot in robot-local mm (back-bottom of the head); the head yaws/pitches
+// about the left axis here. Approximated from the head geometry — nudge if the
+// tilt looks off.
+const HEAD_PIVOT = new THREE.Vector3(0, 27, -18);
+
+async function loadRobotModel() {
+  const mtl = await new MTLLoader().loadAsync(ROBOT_MODEL_MTL_URL);
+  mtl.preload();
+  const model = await new OBJLoader().setMaterials(mtl).loadAsync(ROBOT_MODEL_OBJ_URL);
+
+  // Scale model units -> millimetres (uniform, by the longest side).
+  let bbox = new THREE.Box3().setFromObject(model);
+  const size = bbox.getSize(new THREE.Vector3());
+  const maxDim = Math.max(size.x, size.y, size.z);
+  if (maxDim > 0) model.scale.setScalar(ROBOT_MODEL_LEN_MM / maxDim);
+  model.quaternion.setFromRotationMatrix(ROBOT_MODEL_CORRECTION);
+
+  // Recenter: bottom on the ground (Y=0), centred left-right, and matching the
+  // old box's slight backward offset (Z=-5).
+  bbox = new THREE.Box3().setFromObject(model);
+  const c = bbox.getCenter(new THREE.Vector3());
+  model.position.set(-c.x, -bbox.min.y, -5 - c.z);
+  return model;
+}
 
 export function createRobotView(scene) {
   // ---------------------------------------------------------------------
@@ -46,8 +97,48 @@ export function createRobotView(scene) {
     const camGeo = new THREE.SphereGeometry(3, 12, 8);
     const camMat = new THREE.MeshBasicMaterial({ color: 0xe0a530 });
     const camMarker = new THREE.Mesh(camGeo, camMat);
-    camMarker.position.set(0, 38, 30);
+    camMarker.position.set(0, 38, 10);
     body.add(camMarker);
+
+    // Swap the placeholder box for the real Cozmo OBJ model (materials only).
+    // The model is parented to the body sub-group, so it tilts with attitude.
+    // Its head and fork assemblies are split into their own pivots so they can
+    // be animated from telemetry (head_angle / lift_height).
+    loadRobotModel().then(
+      (model) => {
+        body.add(model);
+        body.updateMatrixWorld(true);
+
+        const headPivot = new THREE.Group();
+        headPivot.position.copy(HEAD_PIVOT);
+        body.add(headPivot);
+        const liftGroup = new THREE.Group();
+        body.add(liftGroup);
+        body.updateMatrixWorld(true);
+
+        const meshes = [];
+        model.traverse((c) => {
+          if (c.isMesh) meshes.push(c);
+        });
+        for (const m of meshes) {
+          const nm = m.name || '';
+          if (HEAD_PART_GROUPS.some((g) => nm.includes(g))) headPivot.attach(m);
+          else if (FORK_PART_GROUPS.some((g) => nm.includes(g))) liftGroup.attach(m);
+        }
+
+        body.remove(fill);
+        body.remove(wire);
+        geo.dispose();
+        fill.material.dispose();
+        wire.material.dispose();
+
+        group.userData.headPivot = headPivot;
+        group.userData.liftGroup = liftGroup;
+      },
+      () => {
+        // Model unavailable — keep the placeholder box.
+      }
+    );
 
     return group;
   }
@@ -59,6 +150,8 @@ export function createRobotView(scene) {
     heading: 0, targetHeading: 0,
     pitch: 0, targetPitch: 0,
     roll: 0, targetRoll: 0,
+    headDeg: 0, targetHeadDeg: 0,   // head pitch (deg, + = up) from telemetry
+    liftMm: 0, targetLiftMm: 0,     // fork lift (mm) from telemetry
     pos: new THREE.Vector3(0, 40, 0),
     targetPos: new THREE.Vector3(0, 40, 0),
     body: robot.userData.body,
