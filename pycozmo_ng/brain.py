@@ -23,9 +23,7 @@ from pycozmo_ng.navigation.motion_controller import MotionController
 from pycozmo_ng.navigation.navigator import Navigator
 from pycozmo_ng.navigation.world_map import WorldMap
 from pycozmo_ng.protocol import protocol_encoder
-from pycozmo_ng.sensors.attitude import AttitudeEstimator
-from pycozmo_ng.sensors.gyro_calibration import GyroCalibration
-from pycozmo_ng.sensors.level_calibration import LevelCalibrator
+from pycozmo_ng.sensors.body_attitude import BodyAttitude
 from pycozmo_ng.util.robot import RobotStatusFlag
 from pycozmo_ng.vision.annotation import AnnotationEngine
 from pycozmo_ng.vision.cube_detector.detection_pipeline import (
@@ -58,15 +56,12 @@ class Brain:
         self.cube_tracking = CubeTrackingState()
         self.dock_state = DockState()
 
-        # Gyro bias calibration — always-on, fed by RobotState (COZMO-91).
-        # The handler is registered lazily in setup_sensors(), once per client.
-        self.gyro_calibration = GyroCalibration()
+        # Body attitude (roll/pitch/yaw) — the one deep module for how the body
+        # is tilted (COZMO-90/91/93). It owns the gyro bias, the startup level
+        # reference, and the smoothed attitude, and publishes body roll/pitch
+        # into frame_state. Fed by RobotState in setup_sensors().
+        self.body_attitude = BodyAttitude(self.frame_state)
         self._gyro_wired: object | None = None
-        # Attitude (roll/pitch/yaw) from the robot pose (COZMO-93); fed by RobotState.
-        self.attitude = AttitudeEstimator()
-        # Auto "level" calibration — zeroes the residual roll/pitch offset so a
-        # level robot reads 0/0 (COZMO-93); fed by RobotState alongside attitude.
-        self.level_calibration = LevelCalibrator()
 
         # World map — the single source of truth. Owned here (the
         # composition root), not by the web adapter, and injected into
@@ -159,23 +154,20 @@ class Brain:
         self._gyro_wired = self.cli
 
     def _on_robot_state_sensors(self, cli) -> None:
-        """Update gyro bias + attitude from each RobotState (COZMO-91/93).
+        """Feed each RobotState into the body-attitude module (COZMO-90/91/93).
 
-        Pitch/yaw come from the pose (pose_pitch_rad / pose_angle_rad) — the
-        firmware-fused orientation the engine itself uses (Robot::GetPitchAngle).
-        Roll comes from the accelerometer: the head only pitches, never rolls, so
-        the accel's left (Y) component is a clean body-roll signal. A startup
-        level calibration (LevelCalibrator) zeroes the residual roll/pitch offset
-        so a level robot reads 0/0.
+        One call does it all — gyro bias, accelerometer roll, level reference,
+        smoothing, and the frame-state publish — so the sequence has a single
+        home and there is no ordering contract between handlers. A picked-up
+        robot counts as moving so its held tilt never pollutes the references.
         """
-        self.gyro_calibration.update(cli.gyro, robot_moving=bool(cli.robot_moving))
-        roll_raw = AttitudeEstimator.roll_from_accel(cli.accel.x, cli.accel.y, cli.accel.z)
-        pitch_raw = cli.pose_pitch.radians
-        self.level_calibration.observe(roll_raw, pitch_raw, cli.gyro, robot_moving=bool(cli.robot_moving))
-        roll, pitch = self.level_calibration.calibrate(roll_raw, pitch_raw)
-        self.attitude.update(pitch, cli.pose.rotation.angle_z.radians, roll)
-        self.frame_state.body_roll_rad = self.attitude.roll
-        self.frame_state.body_pitch_rad = self.attitude.pitch
+        self.body_attitude.update(
+            gyro=cli.gyro,
+            accel=cli.accel,
+            pose_pitch_rad=cli.pose_pitch.radians,
+            pose_yaw_rad=cli.pose.rotation.angle_z.radians,
+            robot_moving=bool(cli.robot_moving) or bool(getattr(cli, "robot_picked_up", False)),
+        )
 
     def setup_vision(self, setup: VisionSetup | None = None) -> None:
         """Set up the vision pipeline components and register event handlers.
@@ -216,13 +208,15 @@ class Brain:
 
         self.camera_calibration = camera_calibration
 
-        # Detection pipeline (core detection logic) - uses factory for DI
+        # Detection pipeline (core detection logic) - uses factory for DI.
+        # The enable flags come from VisionSetup (the one config table); the
+        # factory forwards them to the pipeline, so nothing is overridden after.
         self.detection_pipeline = create_default_detection_pipeline(
             camera_calibration=camera_calibration,
+            enable_face_detection=setup.enable_face_detection,
+            enable_charger_detection=setup.enable_charger_detection,
+            enable_aruco_detection=setup.enable_aruco_detection,
         )
-        self.detection_pipeline.enable_face_detection = setup.enable_face_detection
-        self.detection_pipeline.enable_charger_detection = setup.enable_charger_detection
-        self.detection_pipeline.enable_aruco_detection = setup.enable_aruco_detection
 
         # Annotation engine (pure drawing)
         self.annotation_engine = AnnotationEngine()
@@ -424,9 +418,9 @@ class Brain:
                 cliff_data=c.cliff_data,
                 # Body attitude (COZMO-93) for the HUD + robot tilt.
                 attitude={
-                    "roll": round(self.attitude.roll_deg, 1),
-                    "pitch": round(self.attitude.pitch_deg, 1),
-                    "yaw": round(self.attitude.yaw_deg, 1),
+                    "roll": round(self.body_attitude.roll_deg, 1),
+                    "pitch": round(self.body_attitude.pitch_deg, 1),
+                    "yaw": round(self.body_attitude.yaw_deg, 1),
                 },
                 # Carry status for the HUD — evaluated on demand at push
                 # time (see cubes/carry_state.py).
@@ -445,6 +439,9 @@ class Brain:
     def _on_picked_up(self, c, state):
         if state:
             self.world_map.reset_path()
+            # Re-capture the level reference after a pick-up/put-down somewhere
+            # new (COZMO-93); the next still window on the floor re-zeros it.
+            self.body_attitude.reset()
 
     # ------------------------------------------------------------------
     # Cliff handler

@@ -173,21 +173,31 @@ class Toolset:
         job_id = self.jobs.submit(name, lambda: self._await_motion(job_name))
         return {"ok": True, "job_id": job_id}
 
+    def _poll_motion_done(self, job_name: str, timeout_s: float) -> bool:
+        """Wait until *job_name* leaves ``navigator.active_motions``.
+
+        The one poll-to-completion loop the async motion tools share (navigate
+        and the cube visits). Returns True once the job drains, False on
+        timeout. The 0.3 s lead lets a just-spawned token appear before the
+        first check, so a job that finished instantly is still seen.
+        """
+        deadline = time.monotonic() + timeout_s
+        time.sleep(0.3)
+        while time.monotonic() < deadline:
+            if job_name not in set(self._cozmo.navigator.active_motions):
+                return True
+            time.sleep(0.2)
+        return False
+
     def _await_motion(self, job_name: str) -> dict[str, Any]:
-        """Poll until no motion job named *job_name* (or any) remains.
+        """Wait for a cube-visit motion job to drain (see :meth:`_poll_motion_done`).
 
         Cube visits spawn their own motion tokens; we observe completion
         through ``navigator.active_motions`` and give up after the visit
         timeout so an orphaned job cannot spin forever.
         """
-        deadline = time.monotonic() + self.limits.visit_timeout_s
-        # The spawned motion token may appear a tick after start() returns.
-        time.sleep(0.3)
-        while time.monotonic() < deadline:
-            active = set(self._cozmo.navigator.active_motions)
-            if job_name not in active:
-                return {"finished": True}
-            time.sleep(0.2)
+        if self._poll_motion_done(job_name, self.limits.visit_timeout_s):
+            return {"finished": True}
         return {"finished": False, "reason": f"timed out after {self.limits.visit_timeout_s:.0f}s"}
 
     def _current_pose(self) -> tuple[float, float, float]:
@@ -670,14 +680,8 @@ class Toolset:
         start_x, start_y, _ = self._current_pose()
         start_distance = math.hypot(x - start_x, y - start_y)
         cozmo.navigator.navigate_to(x, y)
-        deadline = time.monotonic() + self.limits.motion_timeout_s
-        timed_out = False
-        while time.monotonic() < deadline:
-            if "navigate" not in cozmo.navigator.active_motions:
-                break
-            time.sleep(0.2)
-        else:
-            timed_out = True
+        timed_out = not self._poll_motion_done("navigate", self.limits.motion_timeout_s)
+        if timed_out:
             cozmo.navigator.cancel_navigation()
         position, _yaw = cozmo.world_map.robot_pose
         distance = math.hypot(x - float(position[0]), y - float(position[1]))

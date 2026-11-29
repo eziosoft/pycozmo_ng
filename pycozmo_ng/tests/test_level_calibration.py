@@ -121,16 +121,16 @@ def test_brain_calibrates_level_into_attitude():
     from pycozmo_ng.brain import Brain
 
     brain = Brain()
-    brain.level_calibration = LevelCalibrator(window=3)
     cli = _FakeClient()
     brain.cli = cli
     brain.setup_sensors()
 
-    for _ in range(3):
+    # Default level window is 30 still samples.
+    for _ in range(30):
         cli.dispatch(event.EvtRobotStateUpdated, cli)
 
-    assert brain.level_calibration.calibrated
+    assert brain.body_attitude.calibrated
     # The fixed mount/pitch offset is removed -> a level robot reads ~0/0.
-    assert brain.attitude.roll_deg == pytest.approx(0.0, abs=1e-6)
-    assert brain.attitude.pitch_deg == pytest.approx(0.0, abs=1e-6)
+    assert brain.body_attitude.roll_deg == pytest.approx(0.0, abs=1e-6)
+    assert brain.body_attitude.pitch_deg == pytest.approx(0.0, abs=1e-6)
     assert brain.frame_state.body_roll_rad == pytest.approx(0.0, abs=1e-6)

@@ -484,12 +484,12 @@ class SensorsAPI:
         until enough still samples accumulate. Subtract it from
         :attr:`imu`'s gyro for a drift-corrected rate.
         """
-        return self._brain.gyro_calibration.bias_xyz
+        return self._brain.body_attitude.bias_xyz
 
     @property
     def attitude(self) -> dict[str, float]:
         """Estimated body attitude in degrees (COZMO-93): ``roll``/``pitch``/``yaw``."""
-        att = self._brain.attitude
+        att = self._brain.body_attitude
         return {"roll": att.roll_deg, "pitch": att.pitch_deg, "yaw": att.yaw_deg}
 
     @property

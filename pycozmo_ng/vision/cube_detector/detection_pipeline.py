@@ -72,6 +72,9 @@ class DetectionPipeline:
         robot_center_calibration: RobotCenterCalibration | None = None,
         charger_detector: ChargerDetector | None = None,
         aruco_detector: ArucoDetector | None = None,
+        enable_face_detection: bool = True,
+        enable_charger_detection: bool = True,
+        enable_aruco_detection: bool | None = None,
     ):
         """
         Initialize the detection pipeline with injected dependencies.
@@ -85,6 +88,10 @@ class DetectionPipeline:
                 frames are handed to it once per processed frame
             charger_detector: Optional charger marker detector (COZMO-65)
             aruco_detector: Optional standard 4x4 ArUco detector (per-ID sizes)
+            enable_face_detection: Run the face detector (default True).
+            enable_charger_detection: Run the charger detector (default True).
+            enable_aruco_detection: Run the ArUco detector; None = on when a
+                detector was built (default).
         """
         self.camera_calibration = camera_calibration
         self.cube_detector = cube_detector
@@ -93,15 +100,19 @@ class DetectionPipeline:
 
         # Face detection
         self.face_detector = face_detector
-        self.enable_face_detection = True
+        self.enable_face_detection = enable_face_detection
 
         # Charger marker detection (COZMO-65)
         self.charger_detector = charger_detector
-        self.enable_charger_detection = True
+        self.enable_charger_detection = enable_charger_detection
 
-        # ArUco marker detection (standard 4x4, per-ID physical sizes)
+        # ArUco marker detection (standard 4x4, per-ID physical sizes).
+        # None means "on when a detector was built" — the degraded no-detector
+        # case stays off regardless.
         self.aruco_detector = aruco_detector
-        self.enable_aruco_detection = aruco_detector is not None
+        self.enable_aruco_detection = (
+            aruco_detector is not None if enable_aruco_detection is None else enable_aruco_detection
+        )
 
         # Robot center calibration — observes frames; owns the session offset
         self.robot_center_calibration = robot_center_calibration
@@ -397,6 +408,9 @@ def create_default_detection_pipeline(
     max_detections: int = 9,
     denoise_strength: int = 0,
     cube_size_mm: float = 44.0,
+    enable_face_detection: bool = True,
+    enable_charger_detection: bool = True,
+    enable_aruco_detection: bool = True,
 ) -> DetectionPipeline:
     """Create a DetectionPipeline with the default marker-based implementation.
 
@@ -411,6 +425,9 @@ def create_default_detection_pipeline(
         max_detections: Maximum detections per frame
         denoise_strength: Denoise strength (0 = disabled)
         cube_size_mm: Physical cube size for fusion tracker
+        enable_face_detection: Run the face detector (default True).
+        enable_charger_detection: Run the charger detector (default True).
+        enable_aruco_detection: Run the ArUco detector (default True).
 
     Returns:
         Configured DetectionPipeline instance
@@ -509,6 +526,9 @@ def create_default_detection_pipeline(
         robot_center_calibration=robot_center_calibration,
         charger_detector=charger_detector,
         aruco_detector=aruco_detector,
+        enable_face_detection=enable_face_detection,
+        enable_charger_detection=enable_charger_detection,
+        enable_aruco_detection=enable_aruco_detection,
     )
 
 

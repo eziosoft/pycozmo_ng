@@ -277,5 +277,53 @@ export function createRobotView(scene) {
     updateFloorTexture();
   };
 
-  return { robot, applyFloorSize, applyFloorCenter };
+  // Per-frame rig update — the one home for how the rendered robot follows
+  // telemetry (COZMO-93): eases heading, body attitude, head pitch and the
+  // lift arms toward their targets and applies them to the SDK rig pivots.
+  // No-op until the first pose arrives (hasPose false). index.html calls this
+  // beside entities.tick(); the rig no longer lives in the page.
+  const _tmpPos = new THREE.Vector3();
+  function tick(hasPose) {
+    if (!hasPose) return;
+    const ud = robot.userData;
+
+    // Heading — ease along the shortest arc.
+    let diff = ud.targetHeading - ud.heading;
+    while (diff > Math.PI) diff -= 2 * Math.PI;
+    while (diff < -Math.PI) diff += 2 * Math.PI;
+    ud.heading += diff * 0.25;
+    robot.rotation.y = ud.heading;
+
+    // Body attitude (deg -> rad). The box's forward is +Z / up is +Y: a
+    // nose-up pitch needs a NEGATIVE rotation.x; a roll-right needs a POSITIVE
+    // rotation.z. Only the body sub-group tilts (the floor overlay stays level).
+    ud.pitch += (ud.targetPitch - ud.pitch) * 0.25;
+    ud.roll += (ud.targetRoll - ud.roll) * 0.25;
+    ud.body.rotation.x = -THREE.MathUtils.degToRad(ud.pitch);
+    ud.body.rotation.z = THREE.MathUtils.degToRad(ud.roll);
+
+    // Head pitch about the neck (model Y / left axis).
+    if (ud.headPivot) {
+      ud.headDeg += (ud.targetHeadDeg - ud.headDeg) * 0.35;
+      ud.headPivot.rotation.y = -THREE.MathUtils.degToRad(ud.headDeg);
+    }
+
+    // Lift arms rotate about the upper/lower joints; the fork counter-rotates
+    // to stay vertical. The default-pose offset makes the angle 0 at rest.
+    if (ud.upperArm) {
+      ud.liftAngleDeg += (ud.targetLiftAngleDeg - ud.liftAngleDeg) * 0.35;
+      const la = THREE.MathUtils.degToRad(-(ud.liftAngleDeg - LIFT_ANGLE_IN_DEFAULT_POSE_DEG));
+      ud.upperArm.rotation.y = la;
+      ud.lowerArm.rotation.y = la;
+      ud.forkFollow.rotation.y = la;
+      ud.forkLevel.rotation.y = -la;
+    }
+
+    // Position ease.
+    _tmpPos.copy(ud.targetPos);
+    robot.position.lerp(_tmpPos, 0.25);
+    ud.pos.copy(robot.position);
+  }
+
+  return { robot, tick, applyFloorSize, applyFloorCenter };
 }

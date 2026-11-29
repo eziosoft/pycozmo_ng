@@ -5,7 +5,6 @@ Tests message dispatch logic without any WebSocket or asyncio overhead.
 
 import inspect
 import json
-import re
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -220,11 +219,12 @@ class TestBrowserWireContract:
     """The browser side (web/static/actions.js MESSAGE_TYPES) and the server
     side (MsgRouter.MESSAGE_TYPES) must agree on the wire vocabulary."""
 
-    def test_message_types_cover_dispatch_table(self):
-
-        source = inspect.getsource(MsgRouter.route)
-        handled = set(re.findall(r'"([a-z_]+)":\s*self\._on_', source))
-        assert handled == set(MsgRouter.MESSAGE_TYPES)
+    def test_message_types_match_route_table(self):
+        wires = [wire for wire, _, _ in MsgRouter._ROUTES]
+        assert set(wires) == set(MsgRouter.MESSAGE_TYPES)
+        assert len(wires) == len(set(wires))  # no duplicate wire types
+        for _wire, _action, handler in MsgRouter._ROUTES:
+            assert hasattr(MsgRouter, handler), handler
 
     def test_browser_js_declares_the_same_types(self):
         import re

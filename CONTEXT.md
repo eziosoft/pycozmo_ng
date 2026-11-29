@@ -178,12 +178,20 @@ right world spot when the robot is angled. **Pitch/yaw come from the pose**
 (`pose_pitch_rad` / `pose_angle_rad`; the engine's `GetPitchAngle` is
 pose-derived); **roll comes from the accelerometer** — it is head-mounted but
 the head only *pitches*, never rolls, so `roll = atan2(a_y, hypot(a_x, a_z))`
-is a clean body roll independent of head angle. `AttitudeEstimator`
-(`sensors/attitude.py`) holds it; `Brain` copies it into `FrameState`; the
-`WorldMapFeeder` passes it to every `update_*_measurement`, which forwards it
-to `camera_to_world`. Sign convention: **positive pitch = nose up, positive
-roll = rolled right** (`R_pitch`/`R_roll`); zero (level) reproduces the
-yaw-only behaviour exactly.
+is a clean body roll independent of head angle. `BodyAttitude`
+(`sensors/body_attitude.py`) is the one deep module that owns it: it composes
+the gyro bias (`GyroCalibration`), the level reference (`LevelCalibrator`), and
+the smoothed `AttitudeEstimator` behind a single
+`update(gyro, accel, pose_pitch_rad, pose_yaw_rad, robot_moving)` call, and
+publishes body roll/pitch into `FrameState` *inside* that call — so there is one
+writer and no ordering contract between handlers. `Brain` has a single
+`EvtRobotStateUpdated` handler that calls it (a picked-up robot counts as
+moving, so its held tilt never pollutes the references); `BodyAttitude.reset()`
+re-captures the level reference after a pick-up/put-down. The
+`WorldMapFeeder` passes `FrameState.body_roll/pitch` to every
+`update_*_measurement`, which forwards it to `camera_to_world`. Sign convention:
+**positive pitch = nose up, positive roll = rolled right** (`R_pitch`/`R_roll`);
+zero (level) reproduces the yaw-only behaviour exactly.
 _Avoid_: deriving attitude from the accelerometer's pitch (that is the head
 angle); applying the tilt to only some landmark kinds; a reflection (det = −1)
 in the tilt.

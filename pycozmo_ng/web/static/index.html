@@ -268,7 +268,8 @@
     watchCameraFeeds();
 
     const { panel, renderer, scene, camera, controls } = createViewerScene();
-    const { robot, applyFloorSize, applyFloorCenter } = createRobotView(scene);
+    const robotView = createRobotView(scene);
+    const { robot, applyFloorSize, applyFloorCenter } = robotView;
     const mapOverlays = createMapOverlays(scene);
     // Scene entities — cubes, faces, charger and ArUco live in
     // scene_entities.js (presence, target poses, labels, lerp, carried-cube
@@ -381,8 +382,6 @@
     let frameCount = 0;
     let lastFpsTime = performance.now();
 
-    const _tmpPos = new THREE.Vector3();
-
     function frameAlongHeading() {
       const h = robot.userData.heading || 0;
       const sinH = Math.sin(h);
@@ -404,60 +403,9 @@
     function animate() {
       requestAnimationFrame(animate);
 
-      if (hasRobotPose) {
-        const tgt = robot.userData.targetHeading;
-        let cur = robot.userData.heading;
-        let diff = tgt - cur;
-        while (diff > Math.PI) diff -= 2 * Math.PI;
-        while (diff < -Math.PI) diff += 2 * Math.PI;
-        robot.userData.heading = cur + diff * 0.25;
-        robot.rotation.y = robot.userData.heading;
-
-        // Body attitude (COZMO-93): ease pitch/roll toward the target so the
-        // body box visibly tilts (level reads 0/0). Only the body sub-group
-        // tilts — the floor overlay stays level so it can't occlude the robot.
-        // telemetry.attitude is in DEGREES (for the HUD); Three.js wants radians.
-        // The box's forward is +Z / up is +Y: a nose-up pitch (pose positive)
-        // needs a NEGATIVE rotation.x to lift the nose; a roll-right (accel
-        // positive) needs a POSITIVE rotation.z to drop the right side.
-        robot.userData.pitch += (robot.userData.targetPitch - robot.userData.pitch) * 0.25;
-        robot.userData.roll += (robot.userData.targetRoll - robot.userData.roll) * 0.25;
-        const body = robot.userData.body;
-        body.rotation.x = -THREE.MathUtils.degToRad(robot.userData.pitch);
-        body.rotation.z = THREE.MathUtils.degToRad(robot.userData.roll);
-
-        // Head pitch (about the neck, model Y axis) and the lift arms (about the
-        // upper/lower arm joints; the fork counter-rotates to stay vertical),
-        // eased toward the telemetry targets. The rig pivots + the default-pose
-        // offset come from the original SDK's OpenGL viewer. All no-op until the
-        // model's pivots exist (created once the OBJ finishes loading).
-        const headPivot = robot.userData.headPivot;
-        if (headPivot) {
-          robot.userData.headDeg += (robot.userData.targetHeadDeg - robot.userData.headDeg) * 0.35;
-          // SDK: glRotatef(-head_angle, 0,1,0) about the model's left axis.
-          headPivot.rotation.y = -THREE.MathUtils.degToRad(robot.userData.headDeg);
-        }
-        if (robot.userData.upperArm) {
-          robot.userData.liftAngleDeg +=
-            (robot.userData.targetLiftAngleDeg - robot.userData.liftAngleDeg) * 0.35;
-          // SDK: lift_angle = -(raw - LIFT_ANGLE_IN_DEFAULT_POSE), default -11.36 deg.
-          const la = THREE.MathUtils.degToRad(
-            -(robot.userData.liftAngleDeg - (-11.36))
-          );
-          robot.userData.upperArm.rotation.y = la;
-          robot.userData.lowerArm.rotation.y = la;
-          robot.userData.forkFollow.rotation.y = la;
-          robot.userData.forkLevel.rotation.y = -la;
-        }
-
-        _tmpPos.copy(robot.userData.targetPos);
-        robot.position.lerp(_tmpPos, 0.25);
-        robot.userData.pos.copy(robot.position);
-      }
-
-      // Entities lerp toward their targets (cubes, faces, charger, ArUco);
-      // carried cubes skip the lerp and are pinned to the robot's rendered
-      // pose at the fixed forks-up height inside tick().
+      // The robot rig (heading, body attitude, head + lift) follows telemetry
+      // inside robot_view.tick; scene entities lerp/pin inside entities.tick.
+      robotView.tick(hasRobotPose);
       entities.tick(
         hasRobotPose ? { position: robot.position, heading: robot.userData.heading } : null
       );

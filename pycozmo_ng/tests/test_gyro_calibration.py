@@ -115,16 +115,16 @@ def test_brain_setup_sensors_feeds_gyro_calibration():
     from pycozmo_ng.brain import Brain
 
     brain = Brain()
-    brain.gyro_calibration = GyroCalibration(window=3)
     cli = _FakeClient()
     brain.cli = cli
     brain.setup_sensors()
 
     assert event.EvtRobotStateUpdated in cli.handlers
-    for _ in range(3):
+    # Default gyro window is 50 still samples.
+    for _ in range(50):
         cli.gyro = Vector3(0.01, 0.0, 0.0)
         cli.dispatch(event.EvtRobotStateUpdated, cli)
-    assert brain.gyro_calibration.bias_xyz == (0.01, 0.0, 0.0)
+    assert brain.body_attitude.bias_xyz == pytest.approx((0.01, 0.0, 0.0))
 
 
 def test_setup_sensors_is_idempotent_per_client():

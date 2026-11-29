@@ -26,34 +26,33 @@ class MsgRouter:
     scene→world coordinates, and swallows listener exceptions.
     """
 
-    # Every browser action this router can dispatch, by name.
-    ACTIONS: ClassVar[tuple[str, ...]] = (
-        "control",
-        "navigate",
-        "approach",
-        "dock",
-        "camera_settings",
-        "say",
-        "test_mode",
-        "astar_toggle",
+    # One table is the single source of truth for the browser vocabulary:
+    # (wire type, action name, handler method). MESSAGE_TYPES and ACTIONS
+    # derive from it, route() dispatches through it, and adding a browser
+    # action is one row here plus its handler — no parallel tuples to drift.
+    _ROUTES: ClassVar[tuple[tuple[str, str, str], ...]] = (
+        ("control", "control", "_on_control"),
+        ("navigate_to", "navigate", "_on_navigate_to"),
+        ("navigate_cancel", "navigate", "_on_navigate_cancel"),
+        ("approach_cube", "approach", "_on_approach_cube"),
+        ("dock", "dock", "_on_dock"),
+        ("camera_settings", "camera_settings", "_on_camera_settings"),
+        ("say", "say", "_on_say"),
+        ("test_mode", "test_mode", "_on_test_mode"),
+        ("astar_toggle", "astar_toggle", "_on_astar_toggle"),
     )
 
-    # Every wire message type this router handles, in one place.
-    MESSAGE_TYPES: ClassVar[tuple[str, ...]] = (
-        "control",
-        "navigate_to",
-        "navigate_cancel",
-        "approach_cube",
-        "dock",
-        "camera_settings",
-        "say",
-        "test_mode",
-        "astar_toggle",
-    )
+    # Every wire message type this router handles, derived from the table.
+    MESSAGE_TYPES: ClassVar[tuple[str, ...]] = tuple(wire for wire, _, _ in _ROUTES)
+
+    # Every browser action this router can dispatch, by name (deduped, ordered).
+    ACTIONS: ClassVar[tuple[str, ...]] = tuple(dict.fromkeys(action for _, action, _ in _ROUTES))
 
     def __init__(self, world_map=None):
         self._world_map = world_map
         self._actions: dict[str, Callable[..., None] | None] = {name: None for name in self.ACTIONS}
+        # wire type -> bound handler, built once from the table.
+        self._handlers = {wire: getattr(self, handler) for wire, _, handler in self._ROUTES}
 
     # -- listener registration -----------------------------------------------
 
@@ -83,18 +82,7 @@ class MsgRouter:
             msg = json.loads(raw)
         except (json.JSONDecodeError, TypeError):
             return
-        mtype = msg.get("type")
-        handler = {
-            "control": self._on_control,
-            "navigate_to": self._on_navigate_to,
-            "navigate_cancel": self._on_navigate_cancel,
-            "approach_cube": self._on_approach_cube,
-            "dock": self._on_dock,
-            "camera_settings": self._on_camera_settings,
-            "say": self._on_say,
-            "test_mode": self._on_test_mode,
-            "astar_toggle": self._on_astar_toggle,
-        }.get(mtype)
+        handler = self._handlers.get(msg.get("type"))
         if handler is not None:
             handler(msg)
 
