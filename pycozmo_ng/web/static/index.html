@@ -411,15 +411,14 @@
         // body box visibly tilts (level reads 0/0). Only the body sub-group
         // tilts — the floor overlay stays level so it can't occlude the robot.
         // telemetry.attitude is in DEGREES (for the HUD); Three.js wants radians.
-        // The box's forward is +Z / up is +Y, so a nose-up pitch (pose positive)
-        // and a roll-right (accel positive) both need a NEGATIVE rotation to read
-        // correctly: rotation.x negative lifts the nose, rotation.z negative drops
-        // the right side.
+        // The box's forward is +Z / up is +Y: a nose-up pitch (pose positive)
+        // needs a NEGATIVE rotation.x to lift the nose; a roll-right (accel
+        // positive) needs a POSITIVE rotation.z to drop the right side.
         robot.userData.pitch += (robot.userData.targetPitch - robot.userData.pitch) * 0.25;
         robot.userData.roll += (robot.userData.targetRoll - robot.userData.roll) * 0.25;
         const body = robot.userData.body;
         body.rotation.x = -THREE.MathUtils.degToRad(robot.userData.pitch);
-        body.rotation.z = -THREE.MathUtils.degToRad(robot.userData.roll);
+        body.rotation.z = THREE.MathUtils.degToRad(robot.userData.roll);
 
         _tmpPos.copy(robot.userData.targetPos);
         robot.position.lerp(_tmpPos, 0.25);
