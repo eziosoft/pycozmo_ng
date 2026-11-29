@@ -133,7 +133,10 @@ export function createRobotView(scene) {
         forkFollow.position.set(UPPER_ARM_PIVOT_X, 0, UPPER_ARM_PIVOT_Z);
         model.add(forkFollow);
         const forkLevel = new THREE.Group();
-        forkLevel.position.set(FORK_PIVOT_X, 0, FORK_PIVOT_Z);
+        // Position is relative to forkFollow (which sits at the upper-arm pivot),
+        // so it must be FORK - UPPER, not the absolute FORK — otherwise the fork
+        // is double-offset and swings back instead of staying under the arms.
+        forkLevel.position.set(FORK_PIVOT_X - UPPER_ARM_PIVOT_X, 0, FORK_PIVOT_Z - UPPER_ARM_PIVOT_Z);
         forkFollow.add(forkLevel);
         model.updateMatrixWorld(true);
 
