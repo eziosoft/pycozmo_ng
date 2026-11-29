@@ -75,10 +75,16 @@ def R_roll(roll_rad: float) -> np.ndarray:
 
 
 def R_pitch(pitch_rad: float) -> np.ndarray:
-    """Rotation about body +Y (left) by ``pitch_rad`` (positive = nose up)."""
+    """Rotation about body +Y (left) by ``pitch_rad`` (positive = nose up).
+
+    Maps body-frame coordinates to the level frame for a body pitched nose-up:
+    the body forward axis (+X) gains an up (+Z) component, so a point straight
+    ahead in the body sits above the level plane. (The opposite sign would put a
+    nose-up body's forward point below level — the COZMO-90 cube-offset bug.)
+    """
     c = np.cos(pitch_rad)
     s = np.sin(pitch_rad)
-    return np.array([[c, 0.0, s], [0.0, 1.0, 0.0], [-s, 0.0, c]], dtype=np.float64)
+    return np.array([[c, 0.0, -s], [0.0, 1.0, 0.0], [s, 0.0, c]], dtype=np.float64)
 
 
 def _head_tilt_matrix(head_angle_rad: float) -> np.ndarray:

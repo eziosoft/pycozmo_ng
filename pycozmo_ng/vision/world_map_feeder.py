@@ -77,6 +77,8 @@ class WorldMapFeeder:
                 head_angle,
                 camera_lateral_offset_mm=lateral_offset,
                 label=f"Face {face_det.face_id}",
+                body_roll_rad=body_roll_rad,
+                body_pitch_rad=body_pitch_rad,
             )
         if face_frame.ended is not None:
             self.world_map.forget_face(face_frame.ended)
@@ -91,6 +93,8 @@ class WorldMapFeeder:
                 charger_det.confidence,
                 head_angle,
                 camera_lateral_offset_mm=lateral_offset,
+                body_roll_rad=body_roll_rad,
+                body_pitch_rad=body_pitch_rad,
             )
 
         # Feed ArUco marker measurements (static printed landmarks keyed
@@ -104,6 +108,8 @@ class WorldMapFeeder:
                 head_angle,
                 aruco_det.size_mm,
                 camera_lateral_offset_mm=lateral_offset,
+                body_roll_rad=body_roll_rad,
+                body_pitch_rad=body_pitch_rad,
             )
 
         # Push procedural face image to the browser

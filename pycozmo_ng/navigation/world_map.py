@@ -505,6 +505,8 @@ class WorldMap:
         head_angle_rad: float,
         camera_lateral_offset_mm: float = 0.0,
         label: str = "face",
+        body_roll_rad: float = 0.0,
+        body_pitch_rad: float = 0.0,
     ) -> None:
         """Fuse a camera-frame face measurement into the world map.
 
@@ -518,6 +520,8 @@ class WorldMap:
             head_angle_rad: Head pitch at measurement time (radians).
             camera_lateral_offset_mm: Lateral offset of camera from robot centre.
             label: Human-readable label (e.g. "Face 1").
+            body_roll_rad: Estimated body roll (radians, COZMO-90).
+            body_pitch_rad: Estimated body pitch (radians, COZMO-90).
         """
         with self._lock:
             pos_world, _rot_world = camera_to_world(
@@ -527,6 +531,8 @@ class WorldMap:
                 self._robot_position,
                 self._robot_yaw,
                 camera_lateral_offset_mm,
+                body_roll_rad,
+                body_pitch_rad,
             )
             prev = self._faces.get(face_id)
             now = time.monotonic()
@@ -603,6 +609,8 @@ class WorldMap:
         confidence: float,
         head_angle_rad: float,
         camera_lateral_offset_mm: float = 0.0,
+        body_roll_rad: float = 0.0,
+        body_pitch_rad: float = 0.0,
     ) -> None:
         """Fuse a camera-frame charger measurement into the world map (COZMO-65).
 
@@ -623,6 +631,8 @@ class WorldMap:
             confidence: Detection confidence (0..1).
             head_angle_rad: Head pitch at measurement time (radians).
             camera_lateral_offset_mm: Lateral offset of camera from robot centre.
+            body_roll_rad: Estimated body roll (radians, COZMO-90).
+            body_pitch_rad: Estimated body pitch (radians, COZMO-90).
         """
         with self._lock:
             pos_world, rot_world = camera_to_world(
@@ -632,6 +642,8 @@ class WorldMap:
                 self._robot_position,
                 self._robot_yaw,
                 camera_lateral_offset_mm,
+                body_roll_rad,
+                body_pitch_rad,
             )
             prev = self._charger
             now = time.monotonic()
@@ -700,6 +712,8 @@ class WorldMap:
         head_angle_rad: float,
         size_mm: float,
         camera_lateral_offset_mm: float = 0.0,
+        body_roll_rad: float = 0.0,
+        body_pitch_rad: float = 0.0,
     ) -> None:
         """Fuse a camera-frame ArUco measurement into the world map.
 
@@ -718,6 +732,8 @@ class WorldMap:
             head_angle_rad: Head pitch at measurement time (radians).
             size_mm: Physical side length used for this marker's PnP solve.
             camera_lateral_offset_mm: Lateral offset of camera from robot centre.
+            body_roll_rad: Estimated body roll (radians, COZMO-90).
+            body_pitch_rad: Estimated body pitch (radians, COZMO-90).
         """
         with self._lock:
             pos_world, rot_world = camera_to_world(
@@ -727,6 +743,8 @@ class WorldMap:
                 self._robot_position,
                 self._robot_yaw,
                 camera_lateral_offset_mm,
+                body_roll_rad,
+                body_pitch_rad,
             )
             prev = self._aruco.get(marker_id)
             now = time.monotonic()

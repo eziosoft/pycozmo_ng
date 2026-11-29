@@ -165,11 +165,28 @@ error path that can starve the rest of the frame sequence.
 **Coordinate transforms** (`pycozmo_ng/util/coords.py`):
 - `camera_to_body()` — applies head-tilt rotation + camera-to-body offset
 - `body_to_world()` — applies robot yaw + translation
-- `camera_to_world()` — convenience: camera → body → world in one step
+- `camera_to_world()` — convenience: camera → body → **body attitude (roll, pitch)** → world in one step
 - `world_to_scene_point()` — maps `(x_fwd, y_left, z_up)` → `(y_left, z_up, x_fwd)`
 - `world_to_scene_rotation()` — change-of-basis rotation for 3x3 matrices
 - `world_yaw_to_scene()` — yaw passes through unchanged (det = +1)
 - `scene_to_world_point()` — inverse of `world_to_scene_point`
+
+**Body attitude**:
+The robot body's tilt relative to the level world frame, fed into the
+camera→world chain so landmarks (cubes, faces, charger, ArUco) land in the
+right world spot when the robot is angled. **Pitch/yaw come from the pose**
+(`pose_pitch_rad` / `pose_angle_rad`; the engine's `GetPitchAngle` is
+pose-derived); **roll comes from the accelerometer** — it is head-mounted but
+the head only *pitches*, never rolls, so `roll = atan2(a_y, hypot(a_x, a_z))`
+is a clean body roll independent of head angle. `AttitudeEstimator`
+(`sensors/attitude.py`) holds it; `Brain` copies it into `FrameState`; the
+`WorldMapFeeder` passes it to every `update_*_measurement`, which forwards it
+to `camera_to_world`. Sign convention: **positive pitch = nose up, positive
+roll = rolled right** (`R_pitch`/`R_roll`); zero (level) reproduces the
+yaw-only behaviour exactly.
+_Avoid_: deriving attitude from the accelerometer's pitch (that is the head
+angle); applying the tilt to only some landmark kinds; a reflection (det = −1)
+in the tilt.
 
 **Cube ID vs cube index**:
 Two numbering conventions exist for the same three cubes and must not be
