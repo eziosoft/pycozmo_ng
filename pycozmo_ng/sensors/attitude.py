@@ -1,18 +1,26 @@
-"""Body attitude (roll, pitch, yaw) from the robot pose (COZMO-93).
+"""Body attitude (roll, pitch, yaw) for Cozmo (COZMO-93).
 
-The engine does **not** derive attitude from the raw accelerometer:
-``Robot::GetPitchAngle`` (libcozmoEngine.so ``0xbd94cc``) just returns a stored
-``Radians`` that the firmware's localization fills from the fused pose. Cozmo's
-accelerometer has a fixed mount offset — a level robot reads gravity split
-across axes (observed live: ``accel ≈ (-4132, -89, 8718)`` at rest, i.e. ~25°
-off +Z) — so an accel-derived pitch is wrong by that offset.
+Attitude comes from two complementary sources, each chosen because the other is
+contaminated:
 
-``RobotState`` carries the authoritative attitude: ``pose_pitch_rad`` (0 when
-upright, ±π on face/back) and ``pose_angle_rad`` (yaw). Roll is not reported;
-a two-wheel differential-drive robot doesn't roll, so it stays 0.
+* **Pitch and yaw** come from the robot **pose** (``pose_pitch_rad`` /
+  ``pose_angle_rad``) — the firmware-fused orientation the engine itself uses
+  (``Robot::GetPitchAngle`` at ``libcozmoEngine.so`` ``0xbd94cc`` returns a
+  pose-derived ``Radians``). ``pose_pitch_rad`` is 0 upright, +π on the back,
+  −π on the face; ``pose_angle_rad`` is the heading (yaw).
 
-This holder is fed the pose each ``RobotState`` and exposes roll/pitch/yaw in
-radians (and degrees) for the HUD, the 3D viewer tilt, and cube tracking.
+* **Roll** comes from the **accelerometer**. Cozmo's accelerometer is
+  head-mounted, but the head only *pitches* (about the body's left/Y axis) — it
+  never *rolls*. A head-tilt rotation leaves the accelerometer's Y (left)
+  component untouched, so ``roll = atan2(a_y, hypot(a_x, a_z))`` is a clean
+  body roll, independent of head angle. (The same sensor's *pitch* is useless:
+  at rest the head's −24.5° tilt splits gravity across X/Z and reads ~25°.)
+
+The pose reports no roll axis (a two-wheel differential-drive robot doesn't roll
+on flat ground), which is why roll has to come from the accelerometer.
+
+This holder is fed each ``RobotState`` and exposes roll/pitch/yaw in radians
+(and degrees) for the HUD, the 3D viewer tilt, and cube tracking.
 """
 
 from __future__ import annotations
@@ -23,11 +31,14 @@ __all__ = ["AttitudeEstimator"]
 
 
 class AttitudeEstimator:
-    """Body attitude (roll, pitch, yaw) in radians, from the robot pose.
+    """Body attitude (roll, pitch, yaw) in radians.
+
+    Pitch/yaw are fed from the pose; roll is derived from the accelerometer via
+    :meth:`roll_from_accel`.
 
     Args:
-        alpha: Smoothing in ``[0, 1]`` — ``0`` passes the pose through
-            (default; the pose is already smooth), higher eases toward it.
+        alpha: Smoothing in ``[0, 1]`` — ``0`` passes samples through (default;
+            the pose is already smooth), higher eases toward them.
     """
 
     def __init__(self, alpha: float = 0.0) -> None:
@@ -38,7 +49,7 @@ class AttitudeEstimator:
         self._initialised = False
 
     def update(self, pitch_rad: float, yaw_rad: float, roll_rad: float = 0.0) -> None:
-        """Fold one pose sample in (pitch, yaw from ``RobotState``; roll 0)."""
+        """Fold one sample in (pitch/yaw from ``RobotState``, roll from accel)."""
         if not self._initialised:
             self._pitch = pitch_rad
             self._yaw = yaw_rad
@@ -49,6 +60,17 @@ class AttitudeEstimator:
         self._pitch = a * self._pitch + (1.0 - a) * pitch_rad
         self._yaw = a * self._yaw + (1.0 - a) * yaw_rad
         self._roll = a * self._roll + (1.0 - a) * roll_rad
+
+    @staticmethod
+    def roll_from_accel(ax: float, ay: float, az: float) -> float:
+        """Body roll (radians) from the accelerometer.
+
+        ``roll = atan2(a_y, hypot(a_x, a_z))`` — positive = rolled right. The
+        head only pitches (about Y), which leaves ``a_y`` untouched, so this is
+        independent of head angle. A level robot reads ~0 (the small residual is
+        a fixed mount misalignment, well under a degree).
+        """
+        return math.atan2(ay, math.hypot(ax, az))
 
     def reset(self) -> None:
         """Forget the current attitude (re-seeds on the next update)."""
@@ -61,7 +83,7 @@ class AttitudeEstimator:
 
     @property
     def roll(self) -> float:
-        """Roll about body +X (radians)."""
+        """Roll about body +X (radians, positive = rolled right)."""
         return self._roll
 
     @property

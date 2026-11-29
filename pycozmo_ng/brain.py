@@ -157,12 +157,14 @@ class Brain:
     def _on_robot_state_sensors(self, cli) -> None:
         """Update gyro bias + attitude from each RobotState (COZMO-91/93).
 
-        Attitude comes from the pose (pose_pitch_rad / pose_angle_rad) — the
-        firmware-fused orientation the engine itself uses (Robot::GetPitchAngle),
-        not the raw accelerometer (which has a fixed mount offset).
+        Pitch/yaw come from the pose (pose_pitch_rad / pose_angle_rad) — the
+        firmware-fused orientation the engine itself uses (Robot::GetPitchAngle).
+        Roll comes from the accelerometer: the head only pitches, never rolls, so
+        the accel's left (Y) component is a clean body-roll signal.
         """
         self.gyro_calibration.update(cli.gyro, robot_moving=bool(cli.robot_moving))
-        self.attitude.update(cli.pose_pitch.radians, cli.pose.rotation.angle_z.radians)
+        roll = AttitudeEstimator.roll_from_accel(cli.accel.x, cli.accel.y, cli.accel.z)
+        self.attitude.update(cli.pose_pitch.radians, cli.pose.rotation.angle_z.radians, roll)
         self.frame_state.body_roll_rad = self.attitude.roll
         self.frame_state.body_pitch_rad = self.attitude.pitch
 
