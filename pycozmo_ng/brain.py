@@ -23,6 +23,9 @@ from pycozmo_ng.navigation.motion_controller import MotionController
 from pycozmo_ng.navigation.navigator import Navigator
 from pycozmo_ng.navigation.world_map import WorldMap
 from pycozmo_ng.protocol import protocol_encoder
+from pycozmo_ng.sensors.attitude import AttitudeEstimator
+from pycozmo_ng.sensors.gyro_calibration import GyroCalibration
+from pycozmo_ng.sensors.imu_stream import ImuStream
 from pycozmo_ng.util.robot import RobotStatusFlag
 from pycozmo_ng.vision.annotation import AnnotationEngine
 from pycozmo_ng.vision.cube_detector.detection_pipeline import (
@@ -54,6 +57,16 @@ class Brain:
         self.frame_state = FrameState()
         self.cube_tracking = CubeTrackingState()
         self.dock_state = DockState()
+
+        # Gyro bias calibration — always-on, fed by RobotState (COZMO-91).
+        # The handler is registered lazily in setup_sensors(), once per client.
+        self.gyro_calibration = GyroCalibration()
+        self._gyro_wired: object | None = None
+        # High-rate IMU history (0xBF), filled for the attitude filter (COZMO-92/93).
+        self.imu_stream = ImuStream()
+        # Attitude (roll/pitch/yaw) from gyro+accel (COZMO-93); fed by RobotState.
+        self.attitude = AttitudeEstimator()
+        self._last_attitude_time: float | None = None
 
         # World map — the single source of truth. Owned here (the
         # composition root), not by the web adapter, and injected into
@@ -133,6 +146,30 @@ class Brain:
         self.navigator.cli = value
         self.frame_stage.cli = value
         self.camera.cli = value
+
+    def setup_sensors(self) -> None:
+        """Register the always-on sensor handlers (gyro calibration, COZMO-91).
+
+        Called from :meth:`Cozmo.connect` once the client exists. Wire once per
+        session; a reconnect swaps the client, so rewire when it changes.
+        """
+        if self.cli is None or self._gyro_wired is self.cli:
+            return
+        self.cli.add_handler(event.EvtRobotStateUpdated, self._on_robot_state_sensors)
+        self.cli.add_handler(protocol_encoder.ImuDataChunk, self.imu_stream.on_imu_data)
+        self._gyro_wired = self.cli
+
+    def _on_robot_state_sensors(self, cli) -> None:
+        """Update gyro bias + attitude from each RobotState (COZMO-91/93)."""
+        self.gyro_calibration.update(cli.gyro, robot_moving=bool(cli.robot_moving))
+        now = time.monotonic()
+        if self._last_attitude_time is not None:
+            dt = now - self._last_attitude_time
+            corrected = self.gyro_calibration.correct(cli.gyro)
+            self.attitude.update(cli.accel, corrected, dt)
+        self._last_attitude_time = now
+        self.frame_state.body_roll_rad = self.attitude.roll
+        self.frame_state.body_pitch_rad = self.attitude.pitch
 
     def setup_vision(self, setup: VisionSetup | None = None) -> None:
         """Set up the vision pipeline components and register event handlers.

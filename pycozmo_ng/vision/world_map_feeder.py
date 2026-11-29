@@ -36,8 +36,14 @@ class WorldMapFeeder:
         face_frame: FaceFrame,
         charger_detections: list[ChargerDetection] | None = None,
         aruco_detections: list[ArucoDetection] | None = None,
+        body_roll_rad: float = 0.0,
+        body_pitch_rad: float = 0.0,
     ) -> None:
-        """Feed cube, face, charger, and ArUco measurements into the world map."""
+        """Feed cube, face, charger, and ArUco measurements into the world map.
+
+        ``body_roll_rad``/``body_pitch_rad`` are the estimated body attitude
+        (COZMO-90); they tilt the cube measurement into the level world frame.
+        """
         if not self.detection_pipeline or self.world_map is None:
             return
 
@@ -57,6 +63,8 @@ class WorldMapFeeder:
                 m.get("num_faces"),
                 camera_lateral_offset_mm=lateral_offset,
                 rotation_source=m.get("rotation_source"),
+                body_roll_rad=body_roll_rad,
+                body_pitch_rad=body_pitch_rad,
             )
 
         # Feed face measurements (identity assigned earlier this frame),

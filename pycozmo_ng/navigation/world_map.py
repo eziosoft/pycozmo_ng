@@ -402,6 +402,8 @@ class WorldMap:
         num_faces: int | None = None,
         camera_lateral_offset_mm: float = 0.0,
         rotation_source: str | None = None,
+        body_roll_rad: float = 0.0,
+        body_pitch_rad: float = 0.0,
     ) -> None:
         """Fuse a camera-frame cube measurement into the world map.
 
@@ -438,6 +440,8 @@ class WorldMap:
                 self._robot_position,
                 self._robot_yaw,
                 camera_lateral_offset_mm,
+                body_roll_rad,
+                body_pitch_rad,
             )
             prev = self._cubes.get(cube_index)
             now = time.monotonic()

@@ -185,13 +185,19 @@ class FrameStage:
             # While the robot turns, motion blur turns blurred blobs into cube
             # template matches. Trust only cubes the world map already knows;
             # a phantom must not enter just because the camera is sweeping.
-            left = getattr(cli, "left_wheel_speed", None)
-            right = getattr(cli, "right_wheel_speed", None)
-            body_yaw_rate_radps = (
-                abs(float(right.mmps) - float(left.mmps)) / robot.TRACK_WIDTH.mm
-                if left is not None and right is not None
-                else 0.0
-            )
+            # Body yaw rate comes from the gyro (COZMO-90); the wheel-speed
+            # estimate is the fallback when no gyro sample is available.
+            gyro = getattr(cli, "gyro", None)
+            if gyro is not None:
+                body_yaw_rate_radps = abs(float(gyro.z))
+            else:
+                left = getattr(cli, "left_wheel_speed", None)
+                right = getattr(cli, "right_wheel_speed", None)
+                body_yaw_rate_radps = (
+                    abs(float(right.mmps) - float(left.mmps)) / robot.TRACK_WIDTH.mm
+                    if left is not None and right is not None
+                    else 0.0
+                )
             if self.cube_motion_gate.is_blurred(body_yaw_rate_radps):
                 known = set(self.world_map.get_cubes()) if self.world_map is not None else set()
                 cube_detections = [d for d in cube_detections if d.cube_index in known]
@@ -240,7 +246,15 @@ class FrameStage:
             self._update_face_expression(cli, face_detections, face_due)
 
             # Feed measurements into the world map, then wake the browser
-            self.world_map_feeder.feed(cli, face_detections, face_frame, charger_detections, aruco_detections)
+            self.world_map_feeder.feed(
+                cli,
+                face_detections,
+                face_frame,
+                charger_detections,
+                aruco_detections,
+                body_roll_rad=self.fs.body_roll_rad,
+                body_pitch_rad=self.fs.body_pitch_rad,
+            )
 
             # Floor projection + occupancy (optional)
             self._process_floor(cli, img_bgr, head_angle_rad)

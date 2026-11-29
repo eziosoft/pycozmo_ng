@@ -31,6 +31,11 @@ class FrameState:
         self.latest_annotated_frame = None
         self.latest_detections: list = []
 
+        # Body attitude (COZMO-90) — written by Brain's RobotState handler,
+        # read by the world-map feeder to tilt cube measurements into world.
+        self.body_roll_rad = 0.0
+        self.body_pitch_rad = 0.0
+
     @property
     def running(self) -> bool:
         with self.frame_lock:

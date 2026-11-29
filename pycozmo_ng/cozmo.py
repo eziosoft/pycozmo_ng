@@ -477,6 +477,22 @@ class SensorsAPI:
         return {"accel": (0, 0, 0), "gyro": (0, 0, 0)}
 
     @property
+    def gyro_bias(self) -> tuple[float, float, float]:
+        """Estimated gyro bias (rad/s, body frame) as ``(x, y, z)``.
+
+        A running mean over stationary ``RobotState`` samples (COZMO-91); zero
+        until enough still samples accumulate. Subtract it from
+        :attr:`imu`'s gyro for a drift-corrected rate.
+        """
+        return self._brain.gyro_calibration.bias_xyz
+
+    @property
+    def attitude(self) -> dict[str, float]:
+        """Estimated body attitude in degrees (COZMO-93): ``roll``/``pitch``/``yaw``."""
+        att = self._brain.attitude
+        return {"roll": att.roll_deg, "pitch": att.pitch_deg, "yaw": att.yaw_deg}
+
+    @property
     def cliff(self) -> int | None:
         """Get cliff sensor data."""
         cli = self._brain.cli
@@ -726,6 +742,7 @@ class Cozmo:
         self._cli.connect()
         self._cli.wait_for_robot()
         self._brain.cli = self._cli
+        self._brain.setup_sensors()
         self._connected = True
         return self
 

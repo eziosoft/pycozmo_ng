@@ -67,6 +67,20 @@ def R_yaw(yaw_rad: float) -> np.ndarray:
     return np.array([[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]], dtype=np.float64)
 
 
+def R_roll(roll_rad: float) -> np.ndarray:
+    """Rotation about body +X (forward) by ``roll_rad``."""
+    c = np.cos(roll_rad)
+    s = np.sin(roll_rad)
+    return np.array([[1.0, 0.0, 0.0], [0.0, c, -s], [0.0, s, c]], dtype=np.float64)
+
+
+def R_pitch(pitch_rad: float) -> np.ndarray:
+    """Rotation about body +Y (left) by ``pitch_rad`` (positive = nose up)."""
+    c = np.cos(pitch_rad)
+    s = np.sin(pitch_rad)
+    return np.array([[c, 0.0, s], [0.0, 1.0, 0.0], [-s, 0.0, c]], dtype=np.float64)
+
+
 def _head_tilt_matrix(head_angle_rad: float) -> np.ndarray:
     """Camera→body rotation including head pitch (Anki body axes).
 
@@ -153,9 +167,21 @@ def camera_to_world(
     robot_position: np.ndarray,
     robot_yaw_rad: float,
     camera_lateral_offset_mm: float = 0.0,
+    body_roll_rad: float = 0.0,
+    body_pitch_rad: float = 0.0,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Convenience: camera frame -> world frame in one step."""
+    """Convenience: camera frame -> world frame in one step.
+
+    ``body_roll_rad``/``body_pitch_rad`` are the estimated body attitude
+    (COZMO-90): the body frame is tilted relative to the level world frame, so
+    the camera measurement is rotated by roll then pitch before the yaw/translate
+    into world. Zero (the default) reproduces the level-robot behaviour exactly.
+    """
     p_body, r_body = camera_to_body(position_cam, rotation_cam, head_angle_rad, camera_lateral_offset_mm)
+    if body_roll_rad or body_pitch_rad:
+        r_tilt = R_roll(body_roll_rad) @ R_pitch(body_pitch_rad)
+        p_body = r_tilt @ p_body
+        r_body = r_tilt @ r_body
     return body_to_world(p_body, r_body, robot_position, robot_yaw_rad)
 
 
