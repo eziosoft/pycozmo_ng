@@ -188,6 +188,19 @@ _Avoid_: deriving attitude from the accelerometer's pitch (that is the head
 angle); applying the tilt to only some landmark kinds; a reflection (det = −1)
 in the tilt.
 
+**Level calibration** (`sensors/level_calibration.py`, class `LevelCalibrator`):
+A level Cozmo still reads a small offset (head-mounted accel mount misalignment
+→ roll ~0.8°; pose pitch bias ~−0.5°). The calibrator captures the **level
+reference** — the mean raw roll/pitch over a startup window of *body-still*
+samples (wheels still + body gyro below the engine's 10 deg/s gate; the head may
+move, since roll is head-invariant and pitch is body-pose) — then reports
+attitude as the deviation, so a level robot reads 0/0 and the 3D body sits flat.
+One-shot; `reset()` re-captures (e.g. after a pick-up/put-down). Until the
+window fills, offsets are zero and the raw attitude passes through.
+_Avoid_: calibrating while the body moves (pollutes the reference); using the
+accelerometer's pitch for the reference (head-contaminated); a decaying/
+continuous reference that would "calibrate out" a real resting tilt.
+
 **Cube ID vs cube index**:
 Two numbering conventions exist for the same three cubes and must not be
 mixed inside one call. **Cube ID 1-3** (`cube_id`) is user-facing: the

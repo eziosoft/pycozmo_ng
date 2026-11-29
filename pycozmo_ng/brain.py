@@ -25,6 +25,7 @@ from pycozmo_ng.navigation.world_map import WorldMap
 from pycozmo_ng.protocol import protocol_encoder
 from pycozmo_ng.sensors.attitude import AttitudeEstimator
 from pycozmo_ng.sensors.gyro_calibration import GyroCalibration
+from pycozmo_ng.sensors.level_calibration import LevelCalibrator
 from pycozmo_ng.util.robot import RobotStatusFlag
 from pycozmo_ng.vision.annotation import AnnotationEngine
 from pycozmo_ng.vision.cube_detector.detection_pipeline import (
@@ -63,6 +64,9 @@ class Brain:
         self._gyro_wired: object | None = None
         # Attitude (roll/pitch/yaw) from the robot pose (COZMO-93); fed by RobotState.
         self.attitude = AttitudeEstimator()
+        # Auto "level" calibration — zeroes the residual roll/pitch offset so a
+        # level robot reads 0/0 (COZMO-93); fed by RobotState alongside attitude.
+        self.level_calibration = LevelCalibrator()
 
         # World map — the single source of truth. Owned here (the
         # composition root), not by the web adapter, and injected into
@@ -160,11 +164,16 @@ class Brain:
         Pitch/yaw come from the pose (pose_pitch_rad / pose_angle_rad) — the
         firmware-fused orientation the engine itself uses (Robot::GetPitchAngle).
         Roll comes from the accelerometer: the head only pitches, never rolls, so
-        the accel's left (Y) component is a clean body-roll signal.
+        the accel's left (Y) component is a clean body-roll signal. A startup
+        level calibration (LevelCalibrator) zeroes the residual roll/pitch offset
+        so a level robot reads 0/0.
         """
         self.gyro_calibration.update(cli.gyro, robot_moving=bool(cli.robot_moving))
-        roll = AttitudeEstimator.roll_from_accel(cli.accel.x, cli.accel.y, cli.accel.z)
-        self.attitude.update(cli.pose_pitch.radians, cli.pose.rotation.angle_z.radians, roll)
+        roll_raw = AttitudeEstimator.roll_from_accel(cli.accel.x, cli.accel.y, cli.accel.z)
+        pitch_raw = cli.pose_pitch.radians
+        self.level_calibration.observe(roll_raw, pitch_raw, cli.gyro, robot_moving=bool(cli.robot_moving))
+        roll, pitch = self.level_calibration.calibrate(roll_raw, pitch_raw)
+        self.attitude.update(pitch, cli.pose.rotation.angle_z.radians, roll)
         self.frame_state.body_roll_rad = self.attitude.roll
         self.frame_state.body_pitch_rad = self.attitude.pitch
 
