@@ -13,21 +13,21 @@ class TestCoords:
         # Cube 200 mm straight ahead, level head, robot at origin facing +X.
         p_cam = np.array([0.0, 0.0, 200.0])
         pw, _ = coords.camera_to_world(p_cam, np.eye(3), 0.0, np.zeros(3), 0.0)
-        # Body forward is +X (Anki), camera sits 10 mm ahead of the pose origin
-        # and 38 mm above the ground. Cube at 200+10=210 mm forward.
-        np.testing.assert_allclose(pw, [210.0, 0.0, 38.0], atol=1e-9)
+        # Body forward is +X (Anki), landmark offset is 0 mm forward and 38 mm
+        # above the ground. Cube at 200 mm forward.
+        np.testing.assert_allclose(pw, [200.0, 0.0, 38.0], atol=1e-9)
 
     def test_camera_to_world_robot_translation(self):
         p_cam = np.array([0.0, 0.0, 200.0])
         pw, _ = coords.camera_to_world(p_cam, np.eye(3), 0.0, np.array([100.0, 0.0, 0.0]), 0.0)
-        np.testing.assert_allclose(pw, [310.0, 0.0, 38.0], atol=1e-9)
+        np.testing.assert_allclose(pw, [300.0, 0.0, 38.0], atol=1e-9)
 
     def test_camera_to_world_robot_yaw(self):
         # Robot turns left 90 deg (CCW, +yaw); the cube ahead is now to its left.
         p_cam = np.array([0.0, 0.0, 200.0])
         pw, _ = coords.camera_to_world(p_cam, np.eye(3), 0.0, np.zeros(3), np.pi / 2)
-        # Left is +Y world, so cube at +210 Y (200+10 camera offset).
-        np.testing.assert_allclose(pw, [0.0, 210.0, 38.0], atol=1e-9)
+        # Left is +Y world, so cube at +200 Y (landmark offset 0).
+        np.testing.assert_allclose(pw, [0.0, 200.0, 38.0], atol=1e-9)
 
     def test_world_to_scene_point(self):
         # World (X fwd, Y left, Z up) -> scene (X right, Y up, Z fwd).
@@ -92,7 +92,7 @@ class TestWorldMapFusion:
         wm.update_robot_pose([0.0, 0.0, 0.0], 0.0, origin_id=1, record_path=False)
         wm.update_cube_measurement(0, [0.0, 0.0, 200.0], np.eye(3), 0.9, 0.0)
         pos = wm.get_cubes()[0].position
-        np.testing.assert_allclose(pos, [210.0, 0.0, 38.0], atol=1e-6)
+        np.testing.assert_allclose(pos, [200.0, 0.0, 38.0], atol=1e-6)
 
     def test_confidence_below_floor_dropped(self):
         wm = WorldMap(confidence_floor=0.5)
@@ -229,9 +229,9 @@ class TestWorldMapRotationAlpha:
 
         pos = wm.get_cubes()[0].position
         # Camera depth maps to world X (forward); Y stays 0, Z stays 38 (camera
-        # height). World X: 200+10=210 (first), 300+10=310 (second).
-        # blend = 0.5 * 0.9 = 0.45 -> x = 0.45*310 + 0.55*210 = 255.0
-        expected = np.array([255.0, 0.0, 38.0])
+        # height). World X: 200 (first), 300 (second), landmark offset 0.
+        # blend = 0.5 * 0.9 = 0.45 -> x = 0.45*300 + 0.55*200 = 245.0
+        expected = np.array([245.0, 0.0, 38.0])
         np.testing.assert_allclose(pos, expected, atol=0.1)
 
     def test_default_rotation_alpha(self):
@@ -261,8 +261,8 @@ class TestGetCube:
         cube = wm.get_cube(0)
         assert cube is not None
         assert cube.confidence == pytest.approx(0.9)
-        # Robot at origin, cube 200 mm ahead -> 200+10 camera offset.
-        np.testing.assert_allclose(cube.position[:2], [210.0, 0.0], atol=1e-6)
+        # Robot at origin, cube 200 mm ahead -> 200 mm (landmark offset 0).
+        np.testing.assert_allclose(cube.position[:2], [200.0, 0.0], atol=1e-6)
         # Only cube key 0 exists.
         assert wm.get_cube(1) is None
 

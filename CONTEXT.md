@@ -16,8 +16,9 @@ _Avoid_: "X right, Y forward, Z up" (a common but wrong statement of the Anki fr
 **Body frame**:
 A robot-relative frame, **X forward, Y left, Z up**, with origin at Cozmo's
 localization origin (the pose the firmware reports, `cli.pose`) on the ground.
-The intermediate frame between camera and world. The camera sits at
-`[10, 0, 38]` mm in this frame.
+The intermediate frame between camera and world. The physical camera sits at
+`[10, 0, 38]` mm in this frame; landmark localization uses `[0, 0, 38]` (see
+Camera-to-body offset).
 _Avoid_: robot frame (ambiguous); "origin under the camera" (it is the pose
 origin, 10 mm behind the camera)
 
@@ -32,14 +33,16 @@ web viewer draws in this frame; the browser is a pure display and does no frame 
 _Avoid_: world frame (when describing what the browser consumes)
 
 **Camera-to-body offset**:
-The camera origin expressed in the body frame, `[10, 0, 38]` mm: 10 mm ahead of
-the pose origin, centred laterally, 38 mm above the ground. Applied in
-`camera_to_body()` along with the head-tilt rotation. It is **not** the camera's
-30 mm setback from the front edge — the pose origin sits behind that edge, so
-using the setback put every camera-derived landmark ~20 mm too far forward
-(COZMO-96: the rendered robot stopped ~2 cm short of a cube it touched).
+The landmark offset expressed in the body frame, `[0, 0, 38]` mm: at the pose
+origin, centred laterally, 38 mm above the ground. Applied in
+`camera_to_body()` along with the head-tilt rotation. The **physical camera**
+is 10 mm ahead of it (the viewer's yellow marker), but the offset sits 10 mm
+behind the camera because the grab fork is part of the rendered robot and
+physically enters the cube: at the bare camera position the cube rendered
+~10 mm ahead of the fork (COZMO-96). It is **not** the camera's 30 mm setback
+from the front edge — using that put landmarks ~20 mm too far forward.
 _Avoid_: camera height, `+40` hack; using the front-edge setback as the
-pose-origin offset
+pose-origin offset; conflating the physical camera with the landmark offset
 
 **World map**:
 The single source of truth holding Cozmo's pose, cube poses, and the path, all in
@@ -485,9 +488,12 @@ stationary cube stays put as Cozmo drives.
 world-to-scene reflection. Use Cozmo's true yaw and one shared world-to-scene
 transform; the browser just renders the scene-frame coordinates the library sends.
 
-**Dev**: Why is the camera-to-body offset [10, 0, 38] and not [0, 0, 40]?
-**Expert**: The camera is 10 mm ahead of the pose origin and 38 mm above the
-ground (not 40 mm). The lateral offset (Y component) is 0 because the camera is
-centred, but a measured lateral offset is added during startup calibration via
-`robot_center.py`. The 30 mm number is the camera's setback from the robot's
-front edge, not its offset from the pose origin — mixing the two was COZMO-96.
+**Dev**: Why is the landmark offset [0, 0, 38] when the camera is at [10, 0, 38]?
+**Expert**: The offset is the pose origin at 38 mm above the ground, 10 mm
+behind the physical camera, because the grab fork is part of the rendered robot
+and physically enters the cube — at the bare camera position the cube rendered
+10 mm ahead of the fork. The lateral offset (Y component) is 0 because the
+camera is centred, but a measured lateral offset is added during startup
+calibration via `robot_center.py`. The 30 mm number is the camera's setback
+from the robot's front edge, not an offset from the pose origin — mixing the
+two was COZMO-96.

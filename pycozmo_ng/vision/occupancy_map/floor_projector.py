@@ -134,7 +134,7 @@ class FloorProjector:
         R_body2cam = _head_tilt_matrix(head_angle_rad).T  # body -> camera
 
         # Camera origin in body frame
-        cam_origin_body = CAMERA_TO_BODY_OFFSET  # [10, 0, 38]
+        cam_origin_body = CAMERA_TO_BODY_OFFSET  # [0, 0, 38]
 
         # Floor points relative to camera origin (body frame)
         dx = self._floor_x - cam_origin_body[0]

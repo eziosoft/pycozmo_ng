@@ -48,12 +48,12 @@ class TestProjection:
         assert uv[0, 0] == pytest.approx(CX)
 
     def test_ground_point_projects_below_the_optical_axis(self):
-        """Head level, camera 38 mm up: v = cy + fy·38/(r-10)."""
+        """Head level, camera 38 mm up: v = cy + fy·38/r."""
         rings = make_rings()
         uv, valid = rings.project_ground_points(np.array([[250.0, 0.0]]), head_angle_rad=0.0)
 
         assert valid[0]
-        assert uv[0, 1] == pytest.approx(CY + FY * 38.0 / 240.0)
+        assert uv[0, 1] == pytest.approx(CY + FY * 38.0 / 250.0)
         assert uv[0, 1] > CY  # ground is always below the optical axis
 
     def test_farther_boundary_climbs_toward_the_horizon(self):
@@ -87,7 +87,7 @@ class TestProjection:
 
 class TestGroundDistanceMap:
     def test_bottom_of_frame_is_close_ground(self):
-        """The bottom-centre pixel looks at floor ~105 mm from the robot."""
+        """The bottom-centre pixel looks at floor ~95 mm from the robot."""
         rings = make_rings()
         dist = rings._ground_distance_map((WIDTH, HEIGHT), head_angle_rad=0.0)
 
@@ -164,7 +164,7 @@ class TestDrawing:
         arr = np.asarray(image)
         x = int(CX) + 60  # off the centre line
 
-        near = arr[HEIGHT - 5, x]  # ~110 mm — inside the near zone
+        near = arr[HEIGHT - 5, x]  # ~100 mm — inside the near zone
         mid = arr[155, x]  # between the 250 and 500 mm boundaries
 
         for pixel in (near, mid):
@@ -242,7 +242,7 @@ class TestCenterLine:
         make_rings().draw(image, head_angle_rad=0.0)
         white = white_mask(image)
 
-        apex_v = round(CY + FY * 38.0 / (500.0 - 10.0))
+        apex_v = round(CY + FY * 38.0 / 500.0)
         assert white[HEIGHT - 1, int(CX)], "line does not start at the bottom edge"
         assert white[apex_v, int(CX)], "line does not reach the 500 mm boundary"
         assert not white[apex_v - 2, int(CX)], "line overshoots the 500 mm boundary"

@@ -101,10 +101,11 @@ export function createRobotView(scene) {
     fill.position.set(0, 35, -5);
     wire.position.set(0, 35, -5);
 
-    // Camera marker at body [10, 0, 38]: 10 mm ahead of the pose origin and
-    // 38 mm up (the `CAMERA_TO_BODY_OFFSET` the localization math uses —
-    // COZMO-96). It is re-parented to the head pivot below so it follows head
-    // pitch with the lens it marks.
+    // Camera marker at body [10, 0, 38]: the physical camera, 10 mm ahead of
+    // the pose origin and 38 mm up. Landmark localization uses [0, 0, 38] —
+    // 10 mm behind this marker — because the grab fork is part of the model
+    // and enters the cube (COZMO-96). The marker is re-parented to the head
+    // pivot below so it follows head pitch with the lens it marks.
     const camGeo = new THREE.SphereGeometry(3, 12, 8);
     const camMat = new THREE.MeshBasicMaterial({ color: 0xe0a530 });
     const camMarker = new THREE.Mesh(camGeo, camMat);

@@ -11,7 +11,8 @@ Frame conventions:
 * **Camera** (OpenCV): X right, Y down, Z forward. Raw solvePnP output.
 * **Body** (robot-relative, = Anki axes): X forward, Y left, Z up. Origin is
   Cozmo's localization origin (the pose reported by the firmware / ``cli.pose``)
-  at ground level. The camera sits at ``[10, 0, 38]`` mm in this frame.
+  at ground level. The physical camera sits at ``[10, 0, 38]`` mm in this frame;
+  landmark localization uses ``[0, 0, 38]`` (see ``CAMERA_TO_BODY_OFFSET``).
 * **World** (Anki): X forward, Y left, Z up, mm. The canonical storage frame —
   matches ``cli.pose`` (X = forward, Y = left, Z = up; yaw about Z, CCW positive).
   Origin = current Cozmo localization origin.
@@ -42,13 +43,12 @@ __all__ = [
 ]
 
 
-# Camera origin expressed in the body frame (mm): 10 mm ahead of the pose
-# origin, centred laterally, 38 mm above the ground. This is the camera's
-# position relative to the rendered robot model (the yellow marker at
-# robot-local +10 forward, +38 up — COZMO-96), NOT its 30 mm setback from the
-# front edge: the pose origin sits behind that edge, so using the setback here
-# put every camera-derived landmark ~20 mm too far forward.
-CAMERA_TO_BODY_OFFSET: np.ndarray = np.array([10.0, 0.0, 38.0], dtype=np.float64)
+# Landmark offset in the body frame (mm). The viewer's camera marker sits
+# +10 mm forward; localization uses 0 mm — 10 mm behind the camera — because
+# the grab fork is part of the rendered robot and physically enters the cube,
+# so the bare camera offset left the cube ~10 mm ahead of the fork (COZMO-96).
+# Height is 38 mm above the ground.
+CAMERA_TO_BODY_OFFSET: np.ndarray = np.array([0.0, 0.0, 38.0], dtype=np.float64)
 
 # World→scene change-of-basis matrix (a proper **rotation**, det = +1; see
 # ``world_to_scene_point`` for why it must not be a reflection). Its columns
