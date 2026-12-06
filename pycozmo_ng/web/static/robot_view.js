@@ -101,6 +101,10 @@ export function createRobotView(scene) {
     fill.position.set(0, 35, -5);
     wire.position.set(0, 35, -5);
 
+    // Camera marker at body [10, 0, 38]: 10 mm ahead of the pose origin and
+    // 38 mm up (the `CAMERA_TO_BODY_OFFSET` the localization math uses —
+    // COZMO-96). It is re-parented to the head pivot below so it follows head
+    // pitch with the lens it marks.
     const camGeo = new THREE.SphereGeometry(3, 12, 8);
     const camMat = new THREE.MeshBasicMaterial({ color: 0xe0a530 });
     const camMarker = new THREE.Mesh(camGeo, camMat);
@@ -151,6 +155,12 @@ export function createRobotView(scene) {
           else if (nm.includes('uprArm')) upperArm.attach(m);
           else if (nm.includes('lwrArm')) lowerArm.attach(m);
         }
+
+        // Move the camera marker onto the head pivot so it pitches with the
+        // head (the lens lives on the head). attach() preserves its world
+        // pose, so it stays exactly at body [10, 0, 38] while the head is
+        // straight.
+        headPivot.attach(camMarker);
 
         body.remove(fill);
         body.remove(wire);

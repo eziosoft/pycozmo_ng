@@ -14,10 +14,12 @@ put-down). All entities (Cozmo, cubes, path) are stored in this frame.
 _Avoid_: "X right, Y forward, Z up" (a common but wrong statement of the Anki frame)
 
 **Body frame**:
-A robot-relative frame, **X forward, Y left, Z up**, with origin at the front-centre
-ground point directly under the camera. The intermediate frame between camera and
-world.
-_Avoid_: robot frame (ambiguous)
+A robot-relative frame, **X forward, Y left, Z up**, with origin at Cozmo's
+localization origin (the pose the firmware reports, `cli.pose`) on the ground.
+The intermediate frame between camera and world. The camera sits at
+`[10, 0, 38]` mm in this frame.
+_Avoid_: robot frame (ambiguous); "origin under the camera" (it is the pose
+origin, 10 mm behind the camera)
 
 **Camera frame**:
 The OpenCV camera coordinate frame (X right, Y down, Z forward) used by the marker
@@ -30,10 +32,14 @@ web viewer draws in this frame; the browser is a pure display and does no frame 
 _Avoid_: world frame (when describing what the browser consumes)
 
 **Camera-to-body offset**:
-The fixed translation from the camera origin to the body origin, `[30, 0, 38]` mm
-(camera sits 30 mm back from front edge, centred laterally, 38 mm above the ground).
-Applied in `camera_to_body()` along with the head-tilt rotation.
-_Avoid_: camera height, `+40` hack
+The camera origin expressed in the body frame, `[10, 0, 38]` mm: 10 mm ahead of
+the pose origin, centred laterally, 38 mm above the ground. Applied in
+`camera_to_body()` along with the head-tilt rotation. It is **not** the camera's
+30 mm setback from the front edge — the pose origin sits behind that edge, so
+using the setback put every camera-derived landmark ~20 mm too far forward
+(COZMO-96: the rendered robot stopped ~2 cm short of a cube it touched).
+_Avoid_: camera height, `+40` hack; using the front-edge setback as the
+pose-origin offset
 
 **World map**:
 The single source of truth holding Cozmo's pose, cube poses, and the path, all in
@@ -479,8 +485,9 @@ stationary cube stays put as Cozmo drives.
 world-to-scene reflection. Use Cozmo's true yaw and one shared world-to-scene
 transform; the browser just renders the scene-frame coordinates the library sends.
 
-**Dev**: Why is the camera-to-body offset [30, 0, 38] and not [0, 0, 40]?
-**Expert**: The camera sits 30 mm back from the front edge (not at the front edge)
-and 38 mm above the ground (not 40 mm). The lateral offset (Y component) is 0
-because the camera is centred, but a measured lateral offset is added during
-startup calibration via `robot_center.py`.
+**Dev**: Why is the camera-to-body offset [10, 0, 38] and not [0, 0, 40]?
+**Expert**: The camera is 10 mm ahead of the pose origin and 38 mm above the
+ground (not 40 mm). The lateral offset (Y component) is 0 because the camera is
+centred, but a measured lateral offset is added during startup calibration via
+`robot_center.py`. The 30 mm number is the camera's setback from the robot's
+front edge, not its offset from the pose origin — mixing the two was COZMO-96.

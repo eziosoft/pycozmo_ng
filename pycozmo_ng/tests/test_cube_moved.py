@@ -107,10 +107,10 @@ class TestForgetCube:
 
         world_map.update_cube_measurement(0, np.array([0.0, 0.0, 300.0]), np.eye(3), 0.9, 0.0)
 
-        # Camera 200 -> 300 mm ahead is world X 230 -> 330 (camera setback 30 mm).
+        # Camera 200 -> 300 mm ahead is world X 210 -> 310 (camera offset 10 mm).
         cube = world_map.get_cube(0)
         assert cube is not None
-        np.testing.assert_allclose(cube.position, [330.0, 0.0, 38.0], atol=1e-6)
+        np.testing.assert_allclose(cube.position, [310.0, 0.0, 38.0], atol=1e-6)
 
     def test_a_remembered_pose_would_have_been_blended(self) -> None:
         """Why forgetting matters: the smoothing would drag the cube back."""
